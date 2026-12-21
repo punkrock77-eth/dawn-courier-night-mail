@@ -1,18 +1,26 @@
 # Dawn Courier — Sky Mail over the Ember Isles
 
+**One click and you're rolling.** Fly the mail across a waking low-poly
+archipelago, dawn to midnight — thread the gold rings, ride the thermals,
+drop the mailbag on the village circle, and grease the landing home.
+
+### ▶ [Play now in your browser](https://punkrock77-eth.github.io/dawn-courier-night-mail/)
+
+Free, no install, no account. Best with keyboard + mouse, sound on.
+
+![Dawn Courier cover](screenshots/1-cover.jpg)
+
 [![make.fun · best-flight-game-20261220-1200](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
 Entered in the [make.fun best flight game bounty](https://make.fun/bounty/best-flight-game-20261220-1200).
-
-A complete, original flight game that runs offline in a desktop browser from
-static files. You fly the mail across a low-poly archipelago in a
-cream-and-red mail plane, dawn to midnight: thread the gold rings in order,
-ride thermals for free altitude, drop the mailbag on the village circle,
-keep the fragile cargo whole, manage throttle, fuel, crosswind and
-airframe, then grease the landing at the destination strip for a graded
-debrief.
+A complete, original flight game in vanilla JavaScript + WebGL — no
+libraries, no network requests, runs offline from static files. Five
+contracts, free flight with switchable time of day and weather, dynamic
+storms with lightning, PAPI/REIL approach lights, a tower radio with real
+traffic, photo mode, and a coach that teaches you in the moment instead of
+burying you in a manual.
 
 ## The contracts
 
@@ -135,4 +143,7 @@ node tests/test-flight.mjs
 - `game/src/audio.js` — synthesized engine, wind, rain, thunder, chimes, pad
 - `game/src/main.js` — game shell: state, input, cameras, render loop
 
-MIT licensed. Built for the make.fun "best flight game" bounty.
+## License
+
+MIT — see [LICENSE](LICENSE). Built for the make.fun "best flight game"
+bounty. If you fork it, a credit to the Ember Isles Air Mail is appreciated.
