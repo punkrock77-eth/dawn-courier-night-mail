@@ -252,12 +252,14 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; }
   box-shadow: 0 3px 10px rgba(0,0,0,.4); }
 #touch-throttle span { bottom: auto; top: 7px; z-index: 1;
   color: rgba(255,243,218,.9); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-#touch-buttons { position: absolute; right: 14px; bottom: 330px;
-  display: flex; flex-direction: column; gap: 9px; pointer-events: auto; }
-#touch-buttons button { min-width: 70px; min-height: 46px; padding: 10px 8px;
-  border-radius: 14px; border: 1.5px solid rgba(255,233,168,.65);
-  background: rgba(8,34,48,.72); color: #fff3da;
-  font: 900 13px ui-monospace, monospace; letter-spacing: .06em;
+/* Compact button cluster tucked under the minimap, clear of the view. */
+#touch-buttons { position: absolute; right: 14px; top: 192px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+  pointer-events: auto; }
+#touch-buttons button { min-width: 54px; min-height: 42px; padding: 6px 4px;
+  border-radius: 11px; border: 1.5px solid rgba(255,233,168,.6);
+  background: rgba(8,34,48,.62); color: #fff3da;
+  font: 900 11px ui-monospace, monospace; letter-spacing: .04em;
   touch-action: none; }
 #touch-buttons button.on { background: #ffc95e; color: #24303a; }
 #touch-drop { border-color: #ffc95e; }
@@ -293,7 +295,8 @@ body.touch #throttle-box { display: none; }
   #start-button, #free-button { min-height: 58px; font-size: 17px;
     width: 100%; margin: 6px 0; }
   #result-screen .card { width: 94vw; }
-  #touch-buttons { bottom: 326px; }
+  #touch-buttons { top: 210px; right: 8px; gap: 6px; }
+  #touch-buttons button { min-width: 50px; min-height: 40px; }
   #touch-stick { bottom: 120px; }
   #touch-throttle { bottom: 120px; height: 196px; }
 }
