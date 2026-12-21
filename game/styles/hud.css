@@ -149,7 +149,7 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; }
   font: 600 12px ui-monospace, Menlo, monospace; color: #cfe8f2;
   max-width: 250px; line-height: 1.5; }
 #weather-box b { color: #ffcf8f; letter-spacing: .14em; font-size: 10px; }
-#papi-box { position: fixed; right: 14px; bottom: 224px; padding: 8px 12px;
+#papi-box { position: fixed; right: 14px; bottom: 252px; padding: 8px 12px;
   text-align: center; min-width: 118px; }
 #papi-lamps { display: flex; gap: 7px; justify-content: center; margin: 5px 0 4px; }
 #papi-lamps span { width: 19px; height: 19px; border-radius: 50%;
