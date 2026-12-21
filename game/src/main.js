@@ -777,6 +777,21 @@ function resumeGame() {
 
 $('start-button').addEventListener('click', () => { sound.ensureStarted(); startMission(missionIndex); });
 $('free-button').addEventListener('click', () => { sound.ensureStarted(); startFreeFlight(); });
+$('guide-button').addEventListener('click', () => {
+  sound.ensureStarted();
+  sound.click();
+  $('guide-screen').classList.remove('hidden');
+  $('guide-card').scrollTop = 0;
+});
+$('guide-close').addEventListener('click', () => {
+  sound.click();
+  $('guide-screen').classList.add('hidden');
+});
+$('guide-screen').addEventListener('click', (e) => {
+  if (e.target === $('guide-screen')) {
+    $('guide-screen').classList.add('hidden');
+  }
+});
 $('resume-button').addEventListener('click', resumeGame);
 $('restart-button').addEventListener('click',
   () => (freeSession ? startFreeFlight() : startMission(missionIndex)));

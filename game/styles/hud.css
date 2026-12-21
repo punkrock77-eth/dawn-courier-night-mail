@@ -225,6 +225,26 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; }
   from { transform: scale(.4) rotate(-9deg); opacity: 0; }
   to { transform: scale(1) rotate(0); opacity: 1; }
 }
+/* ---------- guide panel ---------- */
+#guide-screen { z-index: 30; }
+#guide-card { max-height: 92vh; overflow-y: auto; text-align: left;
+  -webkit-overflow-scrolling: touch; }
+#guide-card h2 { text-align: center; }
+#guide-card h3 { margin: 18px 0 6px; color: #ffc95e; font-size: 16px;
+  letter-spacing: .04em; }
+#guide-card p { line-height: 1.5; font-size: 14.5px; color: #eaf6fb;
+  margin: 4px 0; }
+#guide-card .guide-lead { text-align: center; color: #fff3da; }
+#guide-buttons { width: 100%; border-collapse: collapse; margin: 6px 0; }
+#guide-buttons td { padding: 7px 8px; font-size: 14px; line-height: 1.4;
+  border-bottom: 1px solid rgba(255,255,255,.12); vertical-align: top; }
+#guide-buttons td:first-child { width: 76px; white-space: nowrap; }
+#guide-buttons td b { display: inline-block; background: rgba(8,34,48,.8);
+  border: 1.5px solid rgba(255,201,94,.7); color: #fff3da;
+  border-radius: 8px; padding: 3px 9px; font: 900 12px ui-monospace, monospace; }
+#guide-close { display: block; width: 100%; min-height: 52px; margin-top: 18px; }
+#guide-button { min-height: 48px; }
+
 /* ---------- touch controls ---------- */
 #touch-ui { position: fixed; inset: 0; pointer-events: none; z-index: 6;
   touch-action: none; }
@@ -294,6 +314,8 @@ body.touch #throttle-box { display: none; }
   .mission-card { padding: 10px 12px; }
   #start-button, #free-button { min-height: 58px; font-size: 17px;
     width: 100%; margin: 6px 0; }
+  #guide-button { width: 100%; margin: 6px 0; font-size: 15px; }
+  #guide-card { width: 94vw; max-height: 94vh; padding: 16px 14px; }
   #result-screen .card { width: 94vw; }
   #touch-buttons { top: 210px; right: 8px; gap: 6px; }
   #touch-buttons button { min-width: 50px; min-height: 40px; }
