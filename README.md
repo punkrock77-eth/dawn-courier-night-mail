@@ -1,27 +1,23 @@
-# Dawn Courier — Sky Mail over the Ember Isles
+# Dawn Courier - Night Mail
 
-**One click and you're rolling.** Fly the mail across a waking low-poly
-archipelago, dawn to midnight — thread the gold rings, ride the thermals,
-drop the mailbag on the village circle, and grease the landing home.
+A small flight game about delivering mail by plane over a low-poly
+archipelago, dawn to midnight. Thread the gold rings, ride thermals over
+the crater, drop the mailbag on the village circle, land without bending
+the plane. Vanilla JavaScript and WebGL, no libraries, no assets - the
+terrain, sound and weather are all generated in code.
 
-### ▶ [Play now in your browser](https://punkrock77-eth.github.io/dawn-courier-night-mail/)
-
-Free, no install, no account. Keyboard + mouse on desktop, full touch
-controls on phones (thumb stick, throttle slider, big buttons), sound on.
-
-![Dawn Courier cover](screenshots/1-cover.jpg)
+**[Play it in the browser](https://punkrock77-eth.github.io/dawn-courier-night-mail/)**
+- free, no install, no account.
 
 [![make.fun · best-flight-game-20261220-1200](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
-Entered in the [make.fun best flight game bounty](https://make.fun/bounty/best-flight-game-20261220-1200).
-A complete, original flight game in vanilla JavaScript + WebGL — no
-libraries, no network requests, runs offline from static files. Five
-contracts, free flight with switchable time of day and weather, dynamic
-storms with lightning, PAPI/REIL approach lights, a tower radio with real
-traffic, photo mode, and a coach that teaches you in the moment instead of
-burying you in a manual.
+Entered in make.fun's best flight game bounty (December 2026) and finished
+outside the paid places. The first version's touch controls did not work on
+a real phone - headless tests passed, thumbs did not - so the current build
+has a proper thumb stick, throttle slider and buttons, plus a guide panel
+on the title screen. Desktop keyboard and mouse still fly better.
 
 ## The contracts
 
@@ -44,35 +40,13 @@ with **G**, and collect the eight-landmark card — lighthouse, crater,
 turbine ridge, both villages, both cays and the far north islet. Landing
 anywhere tops up fuel and patches the airframe; the logbook keeps score.
 
-Centre hits build a combo multiplier; clipped rings lose it. Every contract
-carries fragile cargo — sustained hard turns, clipped rings and hard
-arrivals break it, and intact cargo pays a bonus. Each route also has a
-mail-drop circle on a village green: lead the target, mind the wind drift,
-and put the bag inside the ring for up to 1,300 bonus points. Thermals
-rise over the crater and the sun-warmed ridges (look for the circling
-gulls); circling in one climbs for free and saves fuel. Landing points
-come from touchdown sink, centreline, heading and speed, with bonuses for
-fuel, airframe and cargo remaining and for beating par time. Contracts
-unlock in order and best scores are saved on the device.
-
-The sky is alive now. A weather front drifts over the isles during every
-flight: visibility breathes, rain showers build and fade, gusts veer, and
-the storm contracts crackle with distant lightning and delayed thunder.
-Both strips carry working **PAPI** glide-slope lights (two red, two white
-means you are on the slope) and flashing **REIL** threshold strobes,
-mirrored in the HUD. Ember Tower runs a proper radio queue — clearances,
-weather broadcasts, traffic advisories for the ferry, the crop-sprayer and
-Tomas's floatplane, route checks and the odd word about the postmistress's
-biscuits — and never talks over itself.
-
-New pilots are coached in the moment, not buried in a manual: one click
-on **Fly now** and short prompts appear exactly when each control is first
-needed — throttle, rotate, bank, ring, drop, flare — then retire for good
-once a contract is completed. The airframe talks back, too: camera shake
-from turbulence, stall buffet and overspeed, a touchdown thump scaled by
-sink rate, a G vignette in hard turns, an FOV kick in the dive, rain
-streaking the cockpit windscreen, control surfaces that move with your
-hands, and score popups where the points were earned.
+Scoring, briefly: centre hits build a combo multiplier, clipped rings
+lose it. Cargo is fragile - hard turns, clipped rings and heavy landings
+break it, intact cargo pays a bonus. The mail-drop circle scores up to
+1,300 points if you lead the target and mind the wind drift. Thermals over
+the crater and sun-warmed ridges climb for free (look for the circling
+gulls). Landing points come from sink rate, centreline, heading and speed.
+Contracts unlock in order; best scores are saved on the device.
 
 ## Flying
 
