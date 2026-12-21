@@ -44,7 +44,7 @@ export class FlightModel {
   basis() { return poseBasis(this.yaw, this.pitch, this.roll); }
 
   // input: {pitch, roll, rudder in -1..1, throttleDelta, brake}
-  // env:   {wind: v3} — returns a list of event strings for sound/score.
+  // env:   {wind: v3, lift: m/s of rising air} — returns event strings.
   step(dt, input, env = { wind: v3() }) {
     const events = [];
     if (this.crashed) return events;
@@ -94,6 +94,8 @@ export class FlightModel {
       accel = vAdd(accel, v3(0, -9.8, 0));
       accel = vAdd(accel, vScale(basis.up, 9.8 * liftFactor));
       this.vel = vAdd(this.vel, vScale(accel, dt));
+      // Rising air carries the whole plane up with it (thermals).
+      if (env.lift) this.vel.y += env.lift * dt * 2.4;
       // The velocity vector weathervanes toward where the nose points.
       const align = clamp(dt * (0.85 + airSpeed / 95), 0, 0.65);
       const target = vScale(basis.fwd, this.speed);

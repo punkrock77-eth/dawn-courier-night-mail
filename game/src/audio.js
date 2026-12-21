@@ -157,6 +157,15 @@ export class SoundEngine {
     }
   }
   clipped() { this.tone(196, 0.28, 'square', 0.07, 0, 147); }
+  // Mailbag away: a falling whistle, then the soft thump is dropThud().
+  dropWhistle() { this.tone(1450, 0.9, 'sine', 0.05, 0, 420); }
+  dropThud(good) {
+    this.noiseBurst(0.22, 0.16, 380);
+    if (good) { this.tone(587.33, 0.3, 'triangle', 0.1, 0.05); this.tone(880, 0.42, 'triangle', 0.1, 0.16); }
+  }
+  // Tower radio: a squelch blip either side of the message.
+  radio() { this.tone(1240, 0.05, 'square', 0.035); this.tone(1240, 0.05, 'square', 0.035, 0.11); }
+  thermal() { this.tone(523.25, 0.7, 'sine', 0.045, 0, 659.25); }
   warningBeep() { this.tone(880, 0.13, 'square', 0.055); }
   click() { this.tone(660, 0.07, 'triangle', 0.08); }
   takeoff() { this.noiseBurst(0.7, 0.05, 1400); this.tone(392, 0.5, 'triangle', 0.09, 0.05, 523.25); }

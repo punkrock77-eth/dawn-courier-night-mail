@@ -5,7 +5,7 @@ import { Renderer, MODE } from './gl-engine.js';
 import { MeshBuilder } from './mesh-builder.js';
 import {
   buildTerrainMesh, buildWaterMesh, buildSkyMesh, buildScenery, buildClouds,
-  terrainHeight, AIRFIELDS, runwayPoint, PALETTES,
+  terrainHeight, AIRFIELDS, runwayPoint, PALETTES, THERMALS, thermalLift,
 } from './world.js';
 import {
   buildPlaneMesh, buildPropMesh, buildPropBlurMesh, buildNavLightsMesh,
@@ -84,6 +84,48 @@ function buildBeaconMesh() {
 }
 meshes.beacon = renderer.upload(buildBeaconMesh());
 
+// Thermal column: a wide, faint cylinder of rising air.
+function buildThermalMesh() {
+  const b = new MeshBuilder();
+  b.latheY([[0, 150], [420, 120], [760, 70]], 14, hexColor('#fff3d0'));
+  return b.build();
+}
+meshes.thermal = renderer.upload(buildThermalMesh());
+// Mail-drop target: a flat white ring laid on the village green.
+function buildDropRingMesh() {
+  const b = new MeshBuilder();
+  b.torus(58, 1.6, 40, 6, hexColor('#ffffff'));
+  b.torus(26, 1.3, 32, 6, hexColor('#ffc95e'));
+  return b.build();
+}
+meshes.dropRing = renderer.upload(buildDropRingMesh());
+// The mailbag itself: a canvas sack with a red stripe.
+function buildMailbagMesh() {
+  const b = new MeshBuilder();
+  b.box(-1.1, -1.5, -0.8, 1.1, 1.5, 0.8, hexColor('#c9b083'));
+  b.box(-1.15, -0.35, -0.85, 1.15, 0.35, 0.85, hexColor('#c63b2a'));
+  b.box(-0.5, 1.5, -0.4, 0.5, 2.1, 0.4, hexColor('#8a6f45'));
+  return b.build();
+}
+meshes.mailbag = renderer.upload(buildMailbagMesh());
+// A gull: two swept wing triangles and a body sliver, flapped by scaling.
+function buildBirdMesh() {
+  const b = new MeshBuilder();
+  const white = hexColor('#f4f6f8'), grey = hexColor('#b9c4cc');
+  b.tri(v3(0, 0, 2.6), v3(-0.7, 0, -1.8), v3(0.7, 0, -1.8), white);
+  b.tri(v3(0, 0.15, 0.6), v3(-6.4, 1.5, -1.4), v3(-0.4, 0, -1.2), grey);
+  b.tri(v3(0, 0.15, 0.6), v3(0.4, 0, -1.2), v3(6.4, 1.5, -1.4), grey);
+  return b.build();
+}
+meshes.bird = renderer.upload(buildBirdMesh());
+// Landing light: a warm cone thrown ahead of the nose after dark.
+function buildLandingLightMesh() {
+  const b = new MeshBuilder();
+  b.latheZ([[0, 0.8], [95, 17]], 12, [1, 0.9, 0.66]);
+  return b.build();
+}
+meshes.landingLight = renderer.upload(buildLandingLightMesh());
+
 function buildRingMesh(radius, color) {
   const b = new MeshBuilder();
   b.torus(radius, 1.15, 44, 10, color);
@@ -123,6 +165,10 @@ let crashTimer = -1;
 let warningBeepTimer = 0;
 let exhaustAccumulator = 0;
 let resultShown = false;
+let mailbag = null;          // {pos, vel, spin} while it falls
+let radioFlags = {};         // tower lines already spoken this contract
+let thermalToastAt = -99;
+let smokeAccumulator = 0;
 
 function setupMission(index) {
   missionIndex = index;
@@ -138,7 +184,17 @@ function setupMission(index) {
   };
   crashTimer = -1;
   resultShown = false;
+  mailbag = null;
+  radioFlags = {};
   particles.items.length = 0;
+}
+
+// Tower radio: one squelch-blipped line per milestone per contract.
+function radio(key, line) {
+  if (radioFlags[key]) return;
+  radioFlags[key] = true;
+  sound.radio();
+  hud.showToast(`Tower: “${line}”`, 2.6);
 }
 
 function refreshMissionList() {
@@ -242,6 +298,8 @@ addEventListener('keydown', (e) => {
     flight.flaps = flight.flaps ? 0 : 1;
     hud.showToast(flight.flaps ? 'Flaps down' : 'Flaps up', 1.1);
     sound.click();
+  } else if (state === 'flying' && e.code === 'KeyX') {
+    dropMailbag();
   } else if (state === 'flying' && e.code === 'KeyC') {
     cameraMode = cameraMode === 'chase' ? 'cockpit' : 'chase';
     hud.showToast(cameraMode === 'cockpit' ? 'Cockpit view' : 'Chase view', 1.1);
@@ -273,6 +331,23 @@ function readInput() {
       - (keys.has('KeyS') || keys.has('ControlLeft') ? 1 : 0)) * 0.62,
     brake: keys.has('KeyB') || keys.has('Space'),
   };
+}
+
+// Throw the mailbag out: it keeps the plane's velocity, then gravity and
+// drag take it. Lead the circle — the bag drifts with the wind.
+function dropMailbag() {
+  if (run.drop || mailbag || flight.onGround) {
+    if (!flight.onGround) hud.showToast('The bag is already away', 1.2);
+    return;
+  }
+  const basis = flight.basis();
+  mailbag = {
+    pos: vAdd(flight.pos, vAdd(vScale(basis.up, -3.4), vScale(basis.fwd, -1))),
+    vel: { ...flight.vel },
+    spin: 0,
+  };
+  sound.dropWhistle();
+  hud.showToast(`Mailbag away — ${MISSIONS[missionIndex].dropZone.name} below`, 1.8);
 }
 
 function pauseGame() {
@@ -307,6 +382,8 @@ function handleEvents(events) {
     } else if (event === 'hard-landing') {
       sound.hardLanding();
       hud.showToast('Hard arrival — check the airframe', 1.8);
+      const warn = run.damageCargo(16);
+      if (warn) hud.showToast(warn, 1.8);
       particles.burst(flight.pos, 26, 9, 0.9, 1.6, [0.55, 0.48, 0.4]);
     } else if (event === 'fuel-empty') {
       hud.showToast('Tanks dry — glide her in', 2.4);
@@ -323,13 +400,22 @@ function stepFlight(dt) {
   const mission = MISSIONS[missionIndex];
   const gust = mission.gust * Math.sin(elapsed * 0.7) * Math.sin(elapsed * 0.23 + 1.7);
   const wind = vAdd(mission.wind, v3(gust, 0, gust * 0.6));
+  const lift = flight.onGround ? 0 : thermalLift(flight.pos.x, flight.pos.y, flight.pos.z);
+  if (lift > 1.2) {
+    run.thermalTime += dt;
+    if (elapsed - thermalToastAt > 14) {
+      thermalToastAt = elapsed;
+      sound.thermal();
+      hud.showToast('Thermal lift — circle to climb for free', 1.8);
+    }
+  }
   const prev = { ...flight.pos };
   const input = readInput();
   // Sub-step for stable ground contact at low frame rates.
   const steps = Math.max(1, Math.ceil(dt / (1 / 90)));
   const sub = dt / steps;
   let events = [];
-  for (let i = 0; i < steps; i++) events = events.concat(flight.step(sub, input, { wind }));
+  for (let i = 0; i < steps; i++) events = events.concat(flight.step(sub, input, { wind, lift }));
   handleEvents(events.filter((e) => e !== 'stall' && e !== 'rough-ground'));
   run.time += dt;
 
@@ -347,6 +433,53 @@ function stepFlight(dt) {
     sound.clipped();
     hud.showToast('Clipped the ring — combo lost', 1.5);
     flight.hull = Math.max(1, flight.hull - 3);
+    const warn = run.damageCargo(6);
+    if (warn) hud.showToast(warn, 1.8);
+  }
+
+  // Fragile cargo: sustained hard manoeuvring shakes the freight apart.
+  if (!flight.onGround && flight.gForce > 2.15) {
+    const warn = run.damageCargo((flight.gForce - 2.15) * dt * 7);
+    if (warn) hud.showToast(warn, 1.8);
+  }
+
+  // Mailbag ballistics.
+  if (mailbag) {
+    mailbag.spin += dt * 5;
+    mailbag.vel.y -= 9.8 * dt;
+    const drag = Math.exp(-dt * 0.55);
+    mailbag.vel.x = wind.x + (mailbag.vel.x - wind.x) * drag;
+    mailbag.vel.z = wind.z + (mailbag.vel.z - wind.z) * drag;
+    mailbag.vel.y *= Math.exp(-dt * 0.35);
+    mailbag.pos = vAdd(mailbag.pos, vScale(mailbag.vel, dt));
+    const ground = Math.max(terrainHeight(mailbag.pos.x, mailbag.pos.z), 0);
+    if (mailbag.pos.y <= ground + 1.2) {
+      const dz = mission.dropZone;
+      const dist = Math.hypot(mailbag.pos.x - dz.x, mailbag.pos.z - dz.z);
+      const result = run.scoreDrop(dist);
+      sound.dropThud(result.points > 0);
+      hud.showToast(result.points > 0
+        ? `Mailbag ${dist.toFixed(0)} m from the circle +${result.points}`
+        : `Mailbag ${dist.toFixed(0)} m wide — no bonus`, 2.4);
+      particles.burst(mailbag.pos, 22, 7, 0.8, 1.4, [0.85, 0.78, 0.6]);
+      mailbag = null;
+    }
+  }
+
+  // Tower radio milestones.
+  if (flight.airborneOnce && !flight.onGround) {
+    radio('airborne', mission.night
+      ? 'Night mail away. Strip lights stay on for you.'
+      : 'Courier away. Winds as briefed, good hunting.');
+  }
+  if (run.ringIndex === Math.ceil(mission.rings.length / 2)) {
+    radio('halfway', 'Half the route done. Village is watching for the bag.');
+  }
+  if (run.ringsDone && !flight.onGround) {
+    radio('final', `${AIRFIELDS[mission.destination].name} tower: cleared to land, wind ${Math.round(vLen(mission.wind) * 1.94)} knots.`);
+  }
+  if (flight.fuel < 18 && flight.fuel > 0) {
+    radio('fuel', 'Tanks look thin from here. Bring her home.');
   }
 
   // Stall / low-fuel beeper.
@@ -506,7 +639,8 @@ function render(dt) {
 
   // Drifting clouds (ping-pong so the wrap never pops).
   const drift = Math.sin(time * 0.008) * 620;
-  renderer.draw(meshes.clouds, matTranslate(drift, 0, drift * 0.35), MODE.LIT, 0.94);
+  renderer.draw(meshes.clouds, matTranslate(drift, 0, drift * 0.35), MODE.LIT,
+    palette.night ? 0.5 : 0.94);
 
   // Windsocks point downwind and droop in light air.
   const mission = MISSIONS[missionIndex];
@@ -540,6 +674,56 @@ function render(dt) {
     });
   }
 
+  // Thermals: faint rising columns, gulls circling in the lift.
+  if (!palette.night) {
+    for (const t of THERMALS) {
+      const ground = Math.max(terrainHeight(t.x, t.z), 0);
+      const s = t.radius / 150;
+      renderer.draw(meshes.thermal,
+        matMultiply(matFromPose(v3(t.x, ground, t.z), (time * 6) % 360, 0, 0),
+          matScale(s, 1, s)),
+        MODE.GHOST, 0.045 + Math.sin(time * 1.7 + t.x) * 0.012);
+      for (let i = 0; i < 6; i++) {
+        const a = time * 0.32 + i * (Math.PI * 2 / 6) + t.x * 0.01;
+        const r = t.radius * (0.45 + 0.1 * Math.sin(i * 2.3));
+        const birdPos = v3(t.x + Math.cos(a) * r,
+          ground + 190 + i * 42 + Math.sin(time * 0.9 + i) * 14,
+          t.z + Math.sin(a) * r);
+        const flap = 1 + Math.sin(time * 9 + i * 1.7) * 0.35;
+        renderer.draw(meshes.bird,
+          matMultiply(matFromPose(birdPos, -a / DEG + 90, 0, 24), matScale(1, flap, 1)),
+          MODE.LIT);
+      }
+    }
+  }
+
+  // Mail-drop circle on the village green, pulsing until the bag is away.
+  if (!run.drop && mission.dropZone && state !== 'title') {
+    const dz = mission.dropZone;
+    const gy = Math.max(terrainHeight(dz.x, dz.z), 0) + 1.6;
+    const pulse = 1 + Math.sin(time * 3.4) * 0.05;
+    renderer.draw(meshes.dropRing,
+      matMultiply(matFromPose(v3(dz.x, gy, dz.z), 0, 90, 0), matScale(pulse, pulse, pulse)),
+      MODE.EMISSIVE, 0.92);
+  }
+  if (mailbag) {
+    renderer.draw(meshes.mailbag,
+      matFromPose(mailbag.pos, mailbag.spin * 40, mailbag.spin * 57, 0), MODE.LIT);
+  }
+
+  // Chimney smoke drifting from the villages.
+  if (!SHOT) {
+    smokeAccumulator += dt * 7;
+    while (smokeAccumulator > 1) {
+      smokeAccumulator -= 1;
+      const chimney = scenery.chimneys[Math.floor(Math.random() * scenery.chimneys.length)];
+      if (chimney) {
+        particles.spawn(chimney, vAdd(mission.wind, v3(0, 4.5, 0)), 3.6, 2.2,
+          palette.night ? [0.35, 0.38, 0.48] : [0.88, 0.87, 0.86], 2.2);
+      }
+    }
+  }
+
   // Blob shadow grounds the plane over terrain and water.
   const groundY = Math.max(terrainHeight(flight.pos.x, flight.pos.z), 0);
   const heightAbove = flight.pos.y - groundY;
@@ -565,6 +749,14 @@ function render(dt) {
   }
   const strobe = (time % 1.15) < 0.09 ? 1 : 0.55;
   renderer.draw(meshes.navLights, planePose, MODE.EMISSIVE, strobe);
+  // Landing light after dark (and at dusk).
+  if (palette.night || mission.palette === 'dusk') {
+    const basis = flight.basis();
+    const lampPos = vAdd(flight.pos, vAdd(vScale(basis.fwd, 5.4), vScale(basis.up, -0.6)));
+    renderer.draw(meshes.landingLight,
+      matFromPose(lampPos, flight.yaw, flight.pitch - 4, flight.roll),
+      MODE.GHOST, palette.night ? 0.16 : 0.09);
+  }
 
   // Particles as camera-facing billboards.
   particles.update(state === 'paused' ? 0 : dt);
@@ -596,16 +788,13 @@ function stageShot(name) {
     flight.fuel = 71; flight.throttle = 0.68;
     cameraMode = 'chase';
   } else if (name === 'cockpit') {
-    setupMission(2);
-    run.ringIndex = 11; run.score = 7940; run.combo = 4; run.time = 356;
+    // Night Mail final approach: lit strip, approach bars, moon, stars.
+    setupMission(3);
+    run.ringIndex = 8; run.score = 8940; run.combo = 5; run.time = 342;
+    run.cargo = 88;
     flight.placeAt(v3(6, 122, 618), 179, -3.5, 4, 35);
-    flight.flaps = 1; flight.fuel = 23; flight.throttle = 0.34;
+    flight.flaps = 1; flight.fuel = 31; flight.throttle = 0.34;
     cameraMode = 'cockpit';
-    for (let i = 0; i < 130; i++) {
-      particles.spawn(vAdd(flight.pos, v3((Math.random() - 0.5) * 130,
-        Math.random() * 55 - 8, Math.random() * 190)),
-      v3(-6, -36, 6), 0.8, 0.34, [0.78, 0.87, 0.96], 0);
-    }
   } else { // rings: midday over the volcano
     setupMission(1);
     run.ringIndex = 5; run.score = 4720; run.combo = 6; run.time = 214;

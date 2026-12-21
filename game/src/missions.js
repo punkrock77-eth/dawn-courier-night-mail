@@ -1,5 +1,6 @@
-// missions.js — the three mail contracts, their ring routes over the isles,
-// and the scoring: ring accuracy, combos, landing grade, fuel and time.
+// missions.js — the four mail contracts, their ring routes over the isles,
+// and the scoring: ring accuracy, combos, the fragile cargo, the mail-drop
+// bonus, landing grade, fuel and time.
 
 import { clamp, v3, vSub, vDot, vLerp, vDist, DEG } from './math3d.js';
 import { AIRFIELDS } from './world.js';
@@ -16,7 +17,9 @@ export const MISSIONS = [
     wind: v3(2.5, 0, 1.5), gust: 1.2,
     fuel: 100, ringRadius: 31, parTime: 265, parScore: 6800,
     brief: 'First light, light airs. Thread seven gold rings past the volcano '
-      + 'and put her down eastbound at Gullhaven. Centre hits build your combo.',
+      + 'and put her down eastbound at Gullhaven. Centre hits build your combo. '
+      + 'Bonus: drop the mailbag (X) on the lit circle at Gullhaven village.',
+    dropZone: { x: 1750, z: -920, name: 'Gullhaven village' },
     rings: [
       ring(60, 115, 930, 356), ring(-60, 160, 540, 348), ring(-620, 235, 60, 318),
       ring(-420, 305, -760, 14), ring(380, 325, -1150, 78), ring(1080, 215, -1330, 96),
@@ -33,7 +36,9 @@ export const MISSIONS = [
     fuel: 100, ringRadius: 27, parTime: 330, parScore: 8600,
     brief: 'A stiff westerly is bending the windsock. Round the lighthouse, '
       + 'over the crater, and land back at Ember heading south — into the '
-      + 'crosswind, so mind your drift on final.',
+      + 'crosswind, so mind your drift on final. The crater thermal will '
+      + 'carry you up for free if you circle in it.',
+    dropZone: { x: -1500, z: -1080, name: 'Lighthouse village' },
     rings: [
       ring(-700, 195, 700, 302), ring(-1600, 245, 100, 284), ring(-2280, 235, -1500, 352),
       ring(-1400, 325, -1900, 82), ring(-300, 385, -1500, 96), ring(250, 445, -250, 152),
@@ -50,12 +55,33 @@ export const MISSIONS = [
     fuel: 84, ringRadius: 25, parTime: 430, parScore: 11200,
     brief: 'Last light, rain on the windscreen, tanks three-quarter full. '
       + 'Twelve rings around the whole archipelago. Fly the throttle like '
-      + 'you mean it — there is no spare fuel for sightseeing.',
+      + 'you mean it — there is no spare fuel for sightseeing. '
+      + 'The cargo is fragile: hard turns and hard arrivals break it.',
+    dropZone: { x: 230, z: 1480, name: 'Ember village' },
     rings: [
       ring(650, 185, 850, 56), ring(1500, 235, 700, 86), ring(2350, 265, 250, 348),
       ring(2050, 305, -650, 328), ring(1750, 155, -1250, 0), ring(900, 325, -2100, 298),
       ring(-100, 365, -2450, 268), ring(-1200, 305, -2050, 248), ring(-2050, 245, -1200, 192),
       ring(-1500, 225, -100, 152), ring(-500, 185, 350, 148), ring(0, 108, 730, 180),
+    ],
+  },
+  {
+    id: 'night-mail',
+    name: '4 · Night Mail',
+    route: 'Ember Field → Ember Field',
+    palette: 'night', night: true,
+    start: 'ember', destination: 'ember',
+    wind: v3(4, 0, -5), gust: 2.6,
+    fuel: 92, ringRadius: 26, parTime: 400, parScore: 12400,
+    brief: 'The midnight run, by moonlight and lamplight. Eight rings over '
+      + 'the sleeping villages, then home to the lit strip at Ember. '
+      + 'Your landing light and the approach bars are all you get — '
+      + 'fly the instruments and trust the compass.',
+    dropZone: { x: 1750, z: -920, name: 'Gullhaven village' },
+    rings: [
+      ring(-700, 190, 650, 300), ring(-1500, 240, -200, 262), ring(-900, 300, -1300, 138),
+      ring(300, 340, -1700, 82), ring(1300, 280, -1100, 38), ring(1500, 215, -100, 348),
+      ring(700, 175, 500, 298), ring(0, 108, 745, 180),
     ],
   },
 ];
@@ -72,6 +98,28 @@ export class ContractRun {
     this.time = 0;
     this.finished = false;
     this.landing = null;
+    this.cargo = 100;        // fragile freight: hard flying breaks it
+    this.drop = null;        // {dist, points} once the mailbag is away
+    this.thermalTime = 0;    // seconds spent riding rising air
+  }
+
+  // Returns a warning string when the cargo crosses a damage threshold.
+  damageCargo(amount) {
+    const before = this.cargo;
+    this.cargo = Math.max(0, this.cargo - amount);
+    if (before > 60 && this.cargo <= 60) return 'Cargo shifting — ease the turns';
+    if (before > 30 && this.cargo <= 30) return 'Cargo badly knocked about';
+    if (before > 0 && this.cargo <= 0) return 'Cargo wrecked — there goes the bonus';
+    return null;
+  }
+
+  // Score a mailbag drop by its distance from the lit circle's centre.
+  scoreDrop(dist) {
+    const points = dist >= 230 ? 0
+      : Math.round(950 * Math.pow(1 - dist / 230, 1.4)) + (dist < 26 ? 350 : 0);
+    this.drop = { dist, points };
+    this.score += points;
+    return this.drop;
   }
   get nextRing() { return this.mission.rings[this.ringIndex] || null; }
   get ringsDone() { return this.ringIndex >= this.mission.rings.length; }
@@ -137,13 +185,23 @@ export class ContractRun {
     }
     const fuelBonus = Math.round(flight.fuel * 6);
     const hullBonus = Math.round(Math.max(0, flight.hull) * 4);
+    const cargoBonus = Math.round(this.cargo * 5);
     const timeBonus = Math.max(0, Math.round((this.mission.parTime - this.time) * 4));
-    this.score += landingPoints + fuelBonus + hullBonus + timeBonus;
+    this.score += landingPoints + fuelBonus + hullBonus + cargoBonus + timeBonus;
     rows.push(['Rings', `${this.ringsHit} / ${this.mission.rings.length}`
       + (this.centreHits ? ` (${this.centreHits} dead-centre)` : '')]);
     rows.push(['Best combo', `×${(1 + Math.min(this.bestCombo, 8) * 0.25).toFixed(2)}`]);
     rows.push(['Fuel remaining', `${flight.fuel.toFixed(0)}%  (+${fuelBonus})`]);
     rows.push(['Airframe', `${Math.max(0, flight.hull).toFixed(0)}%  (+${hullBonus})`]);
+    rows.push(['Cargo intact', `${this.cargo.toFixed(0)}%  (+${cargoBonus})`]);
+    if (this.drop) {
+      rows.push(['Mailbag drop', this.drop.points > 0
+        ? `${this.drop.dist.toFixed(0)} m from the circle  (+${this.drop.points})`
+        : `${this.drop.dist.toFixed(0)} m wide — the village walks for it`]);
+    }
+    if (this.thermalTime > 4) {
+      rows.push(['Thermal riding', `${this.thermalTime.toFixed(0)} s of free lift`]);
+    }
     rows.push(['Time', `${formatTime(this.time)}  (+${timeBonus})`]);
     rows.push(['Total score', `${this.score}`]);
     const ratio = this.score / this.mission.parScore;

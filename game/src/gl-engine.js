@@ -36,6 +36,7 @@ uniform float uMode;      // 0 lambert, 1 sky, 2 water, 3 emissive, 4 ghost
 uniform float uAlpha;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
+uniform float uNight;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vColor;
@@ -57,6 +58,19 @@ void main() {
     float sunAmount = max(dot(dir, normalize(uSunDir)), 0.0);
     color += uSunColor * (pow(sunAmount, 18.0) * 0.38 + pow(sunAmount, 220.0) * 0.85);
     color += uSunColor * smoothstep(0.9993, 0.9997, sunAmount) * 1.6;
+    if (uNight > 0.5) {
+      // Star field: hashed cells on the dome, fading toward the horizon,
+      // plus a pale moon disc where the key light sits.
+      vec2 sp = vec2(atan(dir.z, dir.x) * 46.0, dir.y * 110.0);
+      vec2 cell = floor(sp);
+      vec2 cellUv = fract(sp) - 0.5;
+      float star = step(0.994, hash(cell)) * smoothstep(0.42, 0.05, length(cellUv))
+        * smoothstep(0.04, 0.35, dir.y);
+      float twinkle = 0.75 + 0.25 * sin(uTime * 2.7 + hash(cell + 7.0) * 40.0);
+      color += vec3(0.85, 0.90, 1.0) * star * twinkle * 0.9;
+      color += vec3(0.82, 0.87, 0.98) * smoothstep(0.99955, 0.99985, sunAmount) * 1.35;
+      color += vec3(0.45, 0.52, 0.75) * pow(sunAmount, 90.0) * 0.35;
+    }
     gl_FragColor = vec4(color, 1.0);
     return;
   }
@@ -106,7 +120,7 @@ export class Renderer {
     this.uniforms = {};
     for (const name of ['uModel', 'uViewProj', 'uSunDir', 'uSunColor', 'uSkyAmbient',
       'uGroundAmbient', 'uFogColor', 'uFogRange', 'uCameraPos', 'uTime', 'uMode',
-      'uAlpha', 'uSkyTop', 'uSkyHorizon']) {
+      'uAlpha', 'uSkyTop', 'uSkyHorizon', 'uNight']) {
       this.uniforms[name] = gl.getUniformLocation(this.program, name);
     }
     gl.enable(gl.DEPTH_TEST);
@@ -194,6 +208,7 @@ export class Renderer {
     gl.uniform2f(u.uFogRange, palette.fogNear, palette.fogFar);
     gl.uniform3fv(u.uSkyTop, palette.skyTop);
     gl.uniform3fv(u.uSkyHorizon, palette.skyHorizon);
+    gl.uniform1f(u.uNight, palette.night || 0);
     gl.uniform1f(u.uTime, time);
   }
 

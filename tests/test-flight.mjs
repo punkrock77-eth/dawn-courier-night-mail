@@ -3,7 +3,7 @@
 import assert from 'node:assert';
 import { FlightModel } from '../game/src/flight.js';
 import { MISSIONS, ContractRun } from '../game/src/missions.js';
-import { terrainHeight, AIRFIELDS, onRunway } from '../game/src/world.js';
+import { terrainHeight, AIRFIELDS, onRunway, thermalLift, PALETTES } from '../game/src/world.js';
 import { v3, angleDelta, clamp } from '../game/src/math3d.js';
 
 const idle = { pitch: 0, roll: 0, rudder: 0, throttleDelta: 0, brake: false };
@@ -106,6 +106,46 @@ check('gentle touchdown grades better than a slam', () => {
     }, f);
   };
   assert(grade(1.1).landingPoints > grade(5.8).landingPoints + 350);
+});
+
+check('thermals lift, and only where the columns are', () => {
+  assert(thermalLift(250, 400, -250) > 4, 'crater thermal should be strong');
+  assert(thermalLift(250, 900, -250) === 0, 'above the top there is no lift');
+  assert(thermalLift(-3000, 300, 3000) === 0, 'open sea has no thermal');
+  // A gliding plane in the crater column gains height without power.
+  const f = new FlightModel();
+  f.placeAt(v3(250, 420, -250), 0, 0, 0, 52);
+  f.throttle = 0; f.fuel = 0; f.engineOn = false;
+  const startY = f.pos.y;
+  for (let i = 0; i < 60 * 6; i++) {
+    f.step(1 / 60, idle, { wind: v3(), lift: thermalLift(f.pos.x, f.pos.y, f.pos.z) });
+  }
+  assert(f.pos.y > startY - 12, `thermal glide sank to ${f.pos.y.toFixed(0)} from ${startY}`);
+});
+
+check('fragile cargo and the mailbag drop score as briefed', () => {
+  const run = new ContractRun(MISSIONS[0]);
+  assert(run.cargo === 100);
+  assert(run.damageCargo(45) !== null && run.cargo === 55);
+  const bullseye = run.scoreDrop(12);
+  assert(bullseye.points > 1100, `bullseye ${bullseye.points}`);
+  const run2 = new ContractRun(MISSIONS[0]);
+  assert(run2.scoreDrop(400).points === 0);
+  assert(run2.scoreDrop(120).points > 250);
+});
+
+check('night mail contract is complete and flyable on paper', () => {
+  const night = MISSIONS[3];
+  assert(night && night.palette === 'night' && PALETTES.night.night === 1);
+  assert(night.rings.length === 8 && night.dropZone);
+  for (const mission of MISSIONS) {
+    assert(mission.dropZone, `${mission.id} needs a drop zone`);
+    for (const r of mission.rings) {
+      const ground = terrainHeight(r.pos.x, r.pos.z);
+      assert(r.pos.y > ground + 42,
+        `${mission.id} ring at ${r.pos.x},${r.pos.z} only ${(r.pos.y - ground).toFixed(0)} m over terrain`);
+    }
+  }
 });
 
 console.log(`\n${passed} checks passed`);

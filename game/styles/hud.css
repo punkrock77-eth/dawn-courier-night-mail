@@ -91,12 +91,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b2233;
   padding: 2.5vh 5vw; background: linear-gradient(90deg, rgba(5,24,36,.78) 0%, rgba(5,24,36,.42) 52%, rgba(5,24,36,0) 78%); }
 #title-card { max-width: 600px; }
 #title-kicker { letter-spacing: .34em; font-size: 11px; color: #ffcf8f; font-weight: 700; }
-#title-card h1 { font-size: clamp(42px, 5.6vw, 66px); line-height: .98; letter-spacing: .01em;
+#title-card h1 { font-size: clamp(38px, 4.8vw, 56px); line-height: .98; letter-spacing: .01em;
   font-weight: 900; color: #fff3da; text-shadow: 0 4px 26px rgba(0,0,0,.55); margin: 8px 0 10px; }
 #title-sub { font-size: 15px; line-height: 1.42; color: #eaf6fb; max-width: 520px;
   text-shadow: 0 1px 6px rgba(0,0,0,.8); }
-#mission-list { display: flex; flex-direction: column; gap: 8px; margin: 15px 0 12px; max-width: 560px; }
-.mission-card { text-align: left; cursor: pointer; padding: 10px 15px; border-radius: 12px;
+#mission-list { display: flex; flex-direction: column; gap: 6px; margin: 12px 0 10px; max-width: 560px; }
+.mission-card { text-align: left; cursor: pointer; padding: 8px 14px; border-radius: 12px;
   background: rgba(8,34,48,.72); border: 1.5px solid rgba(255,205,140,.35); color: #fff7e8;
   font: inherit; transition: border-color .15s, background .15s, transform .15s; }
 .mission-card:hover { transform: translateX(3px); }
@@ -106,7 +106,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b2233;
 .mission-head { display: flex; justify-content: space-between; align-items: baseline; }
 .mission-name { font-size: 18px; font-weight: 850; }
 .mission-meta { font: 700 11.5px ui-monospace, Menlo, monospace; color: #ffcf8f; }
-.mission-desc { font-size: 13.5px; color: #d7eef7; margin-top: 3px; line-height: 1.4; }
+.mission-desc { font-size: 12.5px; color: #d7eef7; margin-top: 2px; line-height: 1.35; }
 .mission-best { font: 600 11.5px ui-monospace, Menlo, monospace; color: #7df0c8; margin-top: 4px; }
 #title-controls { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: #d7eef7;
   text-shadow: 0 1px 4px rgba(0,0,0,.9); margin-bottom: 18px; }

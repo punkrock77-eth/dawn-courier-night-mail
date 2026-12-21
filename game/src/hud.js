@@ -114,7 +114,9 @@ export class Hud {
     $('throttle-fill').style.height = `${flight.throttle * 100}%`;
     $('throttle-value').textContent = `${Math.round(flight.throttle * 100)}%`;
     $('config-value').textContent =
-      `FLAPS ${flight.flaps ? 'DOWN' : 'UP'} · FUEL ${Math.round(flight.fuel)}% · HULL ${Math.max(0, Math.round(flight.hull))}%`;
+      `FLAPS ${flight.flaps ? 'DOWN' : 'UP'} · FUEL ${Math.round(flight.fuel)}% · HULL ${Math.max(0, Math.round(flight.hull))}%`
+      + ` · CARGO ${Math.round(run.cargo)}%`
+      + (run.drop ? '' : ' · BAG READY (X)');
 
     const warning = $('warning');
     let warnText = '';
@@ -161,6 +163,19 @@ export class Hud {
       ctx.lineWidth = i === run.ringIndex ? 2.6 : 1.8;
       ctx.stroke();
     });
+    // Mail-drop circle: a white target until the bag is away.
+    if (!run.drop && run.mission.dropZone) {
+      const dz = run.mission.dropZone;
+      ctx.beginPath();
+      ctx.arc(px(dz.x), pz(dz.z), 6, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px(dz.x), pz(dz.z), 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
     // Plane arrow
     ctx.save();
     ctx.translate(px(flight.pos.x), pz(flight.pos.z));

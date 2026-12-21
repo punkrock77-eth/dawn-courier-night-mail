@@ -1,16 +1,18 @@
 # Dawn Courier — Sky Mail over the Ember Isles
 
-[![make.fun · best-flight-game-20261219-1200](https://make.fun/badge/best-flight-game-20261219-1200.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
-[![rank](https://make.fun/badge/best-flight-game-20261219-1200/punkrock77-eth/dawn-courier-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
-[![reward](https://make.fun/badge/best-flight-game-20261219-1200/punkrock77-eth/dawn-courier-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+[![make.fun · best-flight-game-20261220-1200](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261220-1200/punkrock77-eth/dawn-courier-night-mail/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
-Entered in the [make.fun best flight game bounty](https://make.fun/bounty/best-flight-game-20261219-1200).
+Entered in the [make.fun best flight game bounty](https://make.fun/bounty/best-flight-game-20261220-1200).
 
 A complete, original flight game that runs offline in a desktop browser from
-static files. You fly the morning mail across a low-poly archipelago in a
-cream-and-red mail plane: thread the gold rings in order, manage throttle,
-fuel, crosswind and airframe, then grease the landing at the destination
-strip for a graded debrief.
+static files. You fly the mail across a low-poly archipelago in a
+cream-and-red mail plane, dawn to midnight: thread the gold rings in order,
+ride thermals for free altitude, drop the mailbag on the village circle,
+keep the fragile cargo whole, manage throttle, fuel, crosswind and
+airframe, then grease the landing at the destination strip for a graded
+debrief.
 
 ## The contracts
 
@@ -20,17 +22,27 @@ strip for a graded debrief.
    and over the crater, landing back at Ember heading south.
 3. **Dusk Storm Run** — rain, gusts, three-quarter tanks and twelve rings
    around the whole archipelago at last light.
+4. **Night Mail** — the midnight run by moonlight and lamplight: eight rings
+   over the sleeping villages, home to the lit strip on instruments,
+   landing light and approach bars.
 
-Centre hits build a combo multiplier; clipped rings lose it. Landing points
+Centre hits build a combo multiplier; clipped rings lose it. Every contract
+carries fragile cargo — sustained hard turns, clipped rings and hard
+arrivals break it, and intact cargo pays a bonus. Each route also has a
+mail-drop circle on a village green: lead the target, mind the wind drift,
+and put the bag inside the ring for up to 1,300 bonus points. Thermals
+rise over the crater and the sun-warmed ridges (look for the circling
+gulls); circling in one climbs for free and saves fuel. Landing points
 come from touchdown sink, centreline, heading and speed, with bonuses for
-fuel and airframe remaining and for beating par time. Contracts unlock in
-order and best scores are saved on the device.
+fuel, airframe and cargo remaining and for beating par time. The tower
+talks you round the route on the radio. Contracts unlock in order and best
+scores are saved on the device.
 
 ## Flying
 
 - **W / S** throttle (Shift / Ctrl also work)
 - **Arrow keys or mouse** pitch and roll — bank to turn
-- **A / D** rudder, **F** flaps, **B** brake
+- **A / D** rudder, **F** flaps, **X** drop the mailbag, **B** brake
 - **C** chase / cockpit camera, **P** pause, **M** mute
 
 The flight model rewards throttle and turn discipline: lift fades toward the

@@ -220,7 +220,7 @@ function buildAirfieldBuildings(b, lamps, field, rng) {
   return { windsock: v3(sockAt.x, field.elev + 17, sockAt.z) };
 }
 
-function buildVillage(b, lamps, cx, cz, count, rng) {
+function buildVillage(b, lamps, cx, cz, count, rng, chimneys = []) {
   const walls = [PALETTE.wall, PALETTE.wallBlue, PALETTE.wallRose, PALETTE.white];
   const roofs = [PALETTE.roof, PALETTE.roofSlate, PALETTE.roofTeal];
   for (let i = 0; i < count; i++) {
@@ -243,7 +243,10 @@ function buildVillage(b, lamps, cx, cz, count, rng) {
     lamps.box(w / 2 - 4.6, wallH * 0.45, d / 2 + 0.1, w / 2 - 2, wallH * 0.72, d / 2 + 0.35,
       hexColor('#ffd98a'));
     lamps.identity();
+    // A few chimneys per village smoke for the dynamic particle layer.
+    if (i % 6 === 0) chimneys.push(v3(x + w * 0.28, h + wallH + 6.5, z));
   }
+  return chimneys;
 }
 
 function buildTrees(b, count, rng) {
@@ -324,9 +327,10 @@ export function buildScenery() {
     }
     windsocks.push(buildAirfieldBuildings(solid, lamps, field, rng).windsock);
   }
-  buildVillage(solid, lamps, 230, 1480, 46, rng);
-  buildVillage(solid, lamps, 1750, -920, 38, rng);
-  buildVillage(solid, lamps, -1500, -1080, 30, rng);
+  const chimneys = [];
+  buildVillage(solid, lamps, 230, 1480, 46, rng, chimneys);
+  buildVillage(solid, lamps, 1750, -920, 38, rng, chimneys);
+  buildVillage(solid, lamps, -1500, -1080, 30, rng, chimneys);
   buildTrees(solid, 1950, rng);
   const lighthouseLamp = buildLighthouse(solid, lamps);
   buildBoats(solid, rng);
@@ -342,6 +346,7 @@ export function buildScenery() {
   }
   return {
     solid: solid.build(), lamps: lamps.build(), windsocks, turbines, lighthouseLamp,
+    chimneys,
   };
 }
 
@@ -383,5 +388,38 @@ export const PALETTES = {
     fog: [0.72, 0.52, 0.52], fogNear: 2100, fogFar: 8600,
     skyTop: [0.18, 0.24, 0.52], skyHorizon: [0.98, 0.55, 0.40],
   },
+  night: {
+    // Moonlight: a cool key light, deep blue ambient, lamps carry the scene.
+    sunDir: [-0.45, 0.62, 0.38], sunColor: [0.28, 0.36, 0.55],
+    skyAmbient: [0.10, 0.13, 0.24], groundAmbient: [0.05, 0.06, 0.10],
+    fog: [0.10, 0.14, 0.26], fogNear: 1500, fogFar: 7200,
+    skyTop: [0.015, 0.03, 0.10], skyHorizon: [0.16, 0.22, 0.42],
+    night: 1,
+  },
 };
+
+// Thermals: columns of rising air over sun-warmed slopes and the crater.
+// Riding one trades a circling detour for free altitude (and saved fuel).
+export const THERMALS = [
+  { x: 250, z: -250, radius: 240, lift: 6.5, top: 780 },   // volcano crater
+  { x: -620, z: 520, radius: 190, lift: 4.6, top: 620 },   // home-island ridge
+  { x: 1500, z: -600, radius: 200, lift: 4.2, top: 600 },  // Gullhaven hills
+  { x: -1700, z: -900, radius: 210, lift: 4.8, top: 640 }, // lighthouse isle
+  { x: 900, z: 1500, radius: 180, lift: 3.8, top: 560 },   // south meadows
+];
+
+// Vertical airspeed (m/s) the thermals give a plane at this position.
+export function thermalLift(x, y, z) {
+  let lift = 0;
+  for (const t of THERMALS) {
+    const dx = x - t.x, dz = z - t.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < t.radius && y < t.top) {
+      const core = 1 - dist / t.radius;
+      const fade = clamp((t.top - y) / 180, 0, 1);
+      lift = Math.max(lift, t.lift * (0.35 + 0.65 * core) * fade);
+    }
+  }
+  return lift;
+}
 export { clamp, lerp };
