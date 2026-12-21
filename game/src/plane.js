@@ -97,6 +97,41 @@ export function buildPlaneMesh() {
   return b.build();
 }
 
+// Moving control surfaces, each built around its own hinge line at
+// the origin so main.js can rotate them by the pilot's input: the
+// ailerons answer roll (opposite ways), the elevator answers pitch,
+// the rudder answers yaw. Deflection is small but readable from the
+// chase camera, which is exactly where a player looks for it.
+export function buildAileronMesh(sideSign) {
+  const b = new MeshBuilder();
+  const x0 = sideSign > 0 ? 3.7 : -6.45;
+  const x1 = sideSign > 0 ? 6.45 : -3.7;
+  b.box(x0, -0.09, 0, x1, 0.09, 0.52,
+    sideSign > 0 ? CREAM_SHADE : CREAM);
+  b.box(x0, -0.10, 0.44, x1, 0.10, 0.54, RED_DARK);
+  return b.build();
+}
+
+export function buildElevatorMesh() {
+  const b = new MeshBuilder();
+  b.box(-3.05, -0.08, 0, 3.05, 0.08, 0.58, RED);
+  b.box(-3.05, -0.09, 0.50, 3.05, 0.09, 0.60, CREAM);
+  return b.build();
+}
+
+export function buildRudderMesh() {
+  const b = new MeshBuilder();
+  // Hinge at the fin's trailing edge; the surface sweeps back and up.
+  const pts = [
+    v3(0, -0.1, 0), v3(0, 2.35, -0.55),
+    v3(0, 2.45, 0.42), v3(0, -0.05, 0.55),
+  ];
+  b.quad(pts[0], pts[1], pts[2], pts[3], CREAM);
+  b.quad(pts[3], pts[2], pts[1], pts[0], CREAM_SHADE);
+  b.box(-0.07, 0.75, 0.30, 0.07, 1.55, 0.48, RED);
+  return b.build();
+}
+
 export function buildPropMesh() {
   const b = new MeshBuilder();
   b.pose(v3(0, 0, -5.85), 0, -90, 0);

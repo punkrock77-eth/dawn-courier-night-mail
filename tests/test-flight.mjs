@@ -13,6 +13,11 @@ import { RescueBoat } from '../game/src/rescue.js';
 import { allTraffic, nearestTraffic } from '../game/src/traffic.js';
 import { PhotoCamera, orbitShellOk } from '../game/src/photomode.js';
 import { FREE_FLIGHT } from '../game/src/missions.js';
+import { Coach } from '../game/src/coach.js';
+import {
+  shakeAmplitude, touchdownImpulse, vignetteOpacity, fovKick,
+  AccelerationTracker, engineLoad, windLevel,
+} from '../game/src/feel.js';
 
 const idle = { pitch: 0, roll: 0, rudder: 0, throttleDelta: 0, brake: false };
 let passed = 0;
@@ -287,6 +292,60 @@ check('traffic flies its circuits and photo orbit stays sane', () => {
   camera.update(2);
   assert(orbitShellOk(camera, v3(0, 200, 0), 90));
   assert(camera.hint().includes('Photo mode'));
+});
+
+check('coach teaches one thing at a time, then retires', () => {
+  const coach = new Coach();
+  const base = {
+    onGround: true, airborneOnce: false, throttle: 0, speedKnots: 0,
+    pitch: 0, roll: 0, ringIndex: 0, ringsTotal: 7, ringsDone: false,
+    dropReady: true, dropDistance: 3000, targetDistance: 2400,
+    heightAboveGround: 0, freeFlight: false, time: 0,
+  };
+  assert(coach.update(base).id === 'throttle');
+  assert(coach.update({ ...base, throttle: 1, speedKnots: 58, time: 4 }).id
+    === 'rotate');
+  assert(coach.update({
+    ...base, onGround: false, airborneOnce: true, throttle: 0.8,
+    speedKnots: 90, heightAboveGround: 120, time: 9,
+  }).id === 'bank');
+  assert(coach.update({
+    ...base, onGround: false, airborneOnce: true, roll: 24,
+    targetDistance: 700, heightAboveGround: 180, time: 14,
+  }).id === 'ring');
+  assert(coach.update({
+    ...base, onGround: false, airborneOnce: true, ringIndex: 3,
+    dropDistance: 380, heightAboveGround: 160, time: 40,
+  }).id === 'drop');
+  assert(coach.update({
+    ...base, onGround: false, airborneOnce: true, ringIndex: 7,
+    ringsDone: true, dropReady: false, heightAboveGround: 120, time: 90,
+  }).id === 'land');
+  coach.retire();
+  assert(coach.update({ ...base, time: 120 }) === null);
+  assert(new Coach(true).update(base) === null);
+});
+
+check('feel curves shake, thump, vignette and kick sanely', () => {
+  const calm = shakeAmplitude({ buffet: 0, turbulence: 0, speed: 55 });
+  const rough = shakeAmplitude({
+    buffet: 0.8, turbulence: 0.7, speed: 105,
+  });
+  assert(calm < 0.05 && rough > 0.85 && rough <= 1.35);
+  assert(touchdownImpulse(4.5, 0) > touchdownImpulse(1, 0) + 0.25);
+  assert(touchdownImpulse(4.5, 2) === 0);
+  assert(vignetteOpacity(1) === 0);
+  assert(vignetteOpacity(2.4) > 0.15 && vignetteOpacity(4) <= 0.85);
+  assert(fovKick(45, 4, 0) <= 0.1);
+  assert(fovKick(92, -18, 3) > 6);
+  const tracker = new AccelerationTracker();
+  tracker.update(40, 0.016);
+  let accel = 0;
+  for (let i = 0; i < 90; i++) accel = tracker.update(40 + i * 0.22, 0.016);
+  assert(accel > 8 && accel < 16, `accel ${accel}`);
+  assert(engineLoad(0.8, 2.2, 9) > engineLoad(0.8, 1, 0));
+  assert(windLevel(90, false) > windLevel(30, false) * 3);
+  assert(windLevel(40, true) > windLevel(40, false));
 });
 
 console.log(`\n${passed} checks passed`);

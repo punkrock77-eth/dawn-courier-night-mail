@@ -182,9 +182,54 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; }
 #start-button { padding: 11px 30px; font-size: 17px; }
 #free-button { padding: 10px 22px; font-size: 15.5px; }
 #title-foot { margin-top: 8px; }
+/* ---------- coach, score juice, G vignette, rain glass ---------- */
+#coach { position: fixed; left: 50%; bottom: 196px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 11px; padding: 10px 18px 10px 12px;
+  border-radius: 999px; background: rgba(8,34,48,.82);
+  border: 1.5px solid rgba(255,201,94,.75); color: #fff3da;
+  font-size: 16px; font-weight: 700; pointer-events: none; z-index: 5;
+  box-shadow: 0 8px 30px rgba(0,0,0,.4); white-space: nowrap;
+  animation: coach-in .35s ease-out; }
+#coach-key { background: #ffc95e; color: #24303a; border-radius: 8px;
+  padding: 3px 10px; font: 900 14px ui-monospace, Menlo, monospace;
+  box-shadow: 0 2px 0 #b9822e; }
+@keyframes coach-in {
+  from { opacity: 0; transform: translate(-50%, 12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+#score-popups { position: fixed; inset: 0; pointer-events: none; z-index: 5;
+  overflow: hidden; }
+.score-popup { position: absolute; transform: translate(-50%,-50%);
+  font: 900 30px ui-monospace, Menlo, monospace; color: #ffc95e;
+  text-shadow: 0 2px 0 rgba(120,70,0,.85), 0 4px 18px rgba(0,0,0,.55);
+  animation: popup-rise 1.5s ease-out forwards; white-space: nowrap; }
+.score-popup.big { font-size: 40px; color: #ffe9a8; }
+@keyframes popup-rise {
+  0% { opacity: 0; transform: translate(-50%,-30%) scale(.7); }
+  18% { opacity: 1; transform: translate(-50%,-60%) scale(1.12); }
+  32% { transform: translate(-50%,-78%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%,-190%) scale(.96); }
+}
+#combo-value.pulse { animation: combo-pulse .45s ease-out; }
+@keyframes combo-pulse {
+  0% { transform: scale(1); } 35% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+#g-vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3;
+  opacity: 0; background: radial-gradient(ellipse at center,
+    transparent 42%, rgba(2,6,12,.55) 78%, rgba(0,2,6,.96) 100%); }
+#rain-glass { position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 2; }
+#result-grade { animation: grade-pop .7s cubic-bezier(.2,1.6,.4,1); }
+@keyframes grade-pop {
+  from { transform: scale(.4) rotate(-9deg); opacity: 0; }
+  to { transform: scale(1) rotate(0); opacity: 1; }
+}
 @media (max-width: 900px) {
   #compass { width: 300px; } #minimap { width: 116px; height: 116px; }
   #instruments { width: 400px; } .tape { display: none; }
   #weather-box, #papi-box { display: none; }
   #atc { bottom: 150px; max-width: 88vw; font-size: 13px; }
+  #coach { bottom: 210px; font-size: 13.5px; max-width: 92vw;
+    white-space: normal; text-align: center; }
 }

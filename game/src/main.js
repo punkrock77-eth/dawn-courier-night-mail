@@ -9,6 +9,7 @@ import {
 } from './world.js';
 import {
   buildPlaneMesh, buildPropMesh, buildPropBlurMesh, buildNavLightsMesh,
+  buildAileronMesh, buildElevatorMesh, buildRudderMesh,
   buildBlobShadowMesh, ParticleSystem,
 } from './plane.js';
 import { FlightModel } from './flight.js';
@@ -22,9 +23,15 @@ import { FreeFlightSession, TIME_LABELS } from './freeflight.js';
 import { RescueBoat, RESCUE_ANCHOR } from './rescue.js';
 import { allTraffic, nearestTraffic } from './traffic.js';
 import { PhotoCamera } from './photomode.js';
+import { Coach } from './coach.js';
+import {
+  shakeAmplitude, touchdownImpulse, vignetteOpacity, fovKick,
+  AccelerationTracker, engineLoad, windLevel,
+} from './feel.js';
 import {
   clamp, lerp, v3, vAdd, vSub, vScale, vLen, vDist, matMultiply, matPerspective,
-  matLookAt, matTranslate, matScale, matRotateZ, matFromPose, poseBasis, headingOf,
+  matLookAt, matTranslate, matScale, matRotateX, matRotateY, matRotateZ,
+  matFromPose, poseBasis, headingOf,
   hexColor, DEG, angleDelta,
 } from './math3d.js';
 
@@ -47,6 +54,10 @@ const meshes = {
   plane: renderer.upload(buildPlaneMesh()),
   prop: renderer.upload(buildPropMesh()),
   propBlur: renderer.upload(buildPropBlurMesh()),
+  aileronR: renderer.upload(buildAileronMesh(1)),
+  aileronL: renderer.upload(buildAileronMesh(-1)),
+  elevator: renderer.upload(buildElevatorMesh()),
+  rudder: renderer.upload(buildRudderMesh()),
   navLights: renderer.upload(buildNavLightsMesh()),
   blobShadow: renderer.upload(buildBlobShadowMesh()),
   particles: renderer.uploadDynamic(1100 * 6),
@@ -229,6 +240,16 @@ let photo = new PhotoCamera();
 let atcTimers = { weather: 55, traffic: 26, chatter: 95, route: 30 };
 let beaconPipTimer = 0;
 let servicedThisStop = false;
+let coach = new Coach(
+  typeof localStorage !== 'undefined'
+  && localStorage.getItem('dawn-courier-coached') === '1');
+let accelTracker = new AccelerationTracker();
+let lastInput = { pitch: 0, roll: 0, rudder: 0 };
+let surfaceDeflection = { pitch: 0, roll: 0, rudder: 0 };
+let touchdownAt = -99;
+let touchdownSink = 0;
+let lastViewProj = null;
+let exhaustPuffArmed = true;
 
 let paletteName = 'dawn';
 let activeMission = MISSIONS[0];
@@ -288,8 +309,30 @@ function setupFreeFlight() {
   particles.items.length = 0;
 }
 
+function resetFeel() {
+  coach.reset();
+  accelTracker = new AccelerationTracker();
+  surfaceDeflection = { pitch: 0, roll: 0, rudder: 0 };
+  touchdownAt = -99;
+  exhaustPuffArmed = true;
+  hud.showCoach(null);
+  hud.setVignette(0);
+  hud.drawRainGlass(0, 0, 0);
+}
+
 function currentMission() {
   return activeMission;
+}
+
+// Score juice at the place it was earned, falling back to screen
+// centre when the spot is behind the camera.
+function popupAt(worldPos, text, big = false) {
+  const screen = lastViewProj
+    ? projectToScreen(worldPos, lastViewProj) : null;
+  hud.scorePopup(text,
+    screen ? clamp(screen.x, 90, innerWidth - 90) : innerWidth / 2,
+    screen ? clamp(screen.y, 90, innerHeight - 160) : innerHeight * 0.38,
+    big);
 }
 
 // Tower radio goes through the ATC queue now: priorities, cooldowns
@@ -399,6 +442,7 @@ function showTitle() {
 
 function startMission(index) {
   setupMission(index);
+  resetFeel();
   state = 'flying';
   cameraMode = 'chase';
   $('title-screen').classList.add('hidden');
@@ -415,6 +459,7 @@ function startMission(index) {
 
 function startFreeFlight() {
   setupFreeFlight();
+  resetFeel();
   state = 'flying';
   cameraMode = 'chase';
   $('title-screen').classList.add('hidden');
@@ -465,6 +510,17 @@ function showResult(crashed) {
     $('result-note').textContent = landing.note;
     $('next-button').classList.toggle('hidden', missionIndex >= MISSIONS.length - 1);
     sound.fanfare(landing.grade);
+    // A completed contract graduates the pilot: coach prompts retire
+    // for good, and the strip celebrates with a confetti burst.
+    coach.retire();
+    try { localStorage.setItem('dawn-courier-coached', '1'); } catch { /* private mode */ }
+    hud.showCoach(null);
+    hud.setVignette(0);
+    for (const colour of [[1, 0.8, 0.36], [0.35, 0.9, 0.85],
+      [0.98, 0.45, 0.4]]) {
+      particles.burst(
+        vAdd(flight.pos, v3(0, 6, 0)), 36, 13, 1.7, 1.5, colour);
+    }
     progress.unlocked = Math.max(progress.unlocked, Math.min(MISSIONS.length, missionIndex + 2));
     const best = progress.best[mission.id];
     if (!best || run.score > best.score) {
@@ -632,12 +688,15 @@ $('next-button').addEventListener('click', () => startMission(Math.min(MISSIONS.
 function handleEvents(events) {
   for (const event of events) {
     if (event === 'takeoff') { sound.takeoff(); hud.showToast('Airborne — climb to the first ring', 1.8); }
-    else if (event === 'touchdown') { sound.touchdown(false); }
-    else if (event === 'greased-landing') {
-      sound.touchdown(true);
-      hud.showToast('Greased it on', 1.6);
-    } else if (event === 'hard-landing') {
-      sound.hardLanding();
+    else if (event === 'touchdown' || event === 'greased-landing'
+      || event === 'hard-landing') {
+      touchdownAt = elapsed;
+      touchdownSink = flight.touchdown ? flight.touchdown.sink : 2;
+      if (event === 'hard-landing') sound.hardLanding();
+      else sound.touchdown(event === 'greased-landing', touchdownSink);
+      if (event === 'greased-landing') hud.showToast('Greased it on', 1.6);
+    }
+    if (event === 'hard-landing') {
       hud.showToast('Hard arrival — check the airframe', 1.8);
       const warn = run.damageCargo(16);
       if (warn) hud.showToast(warn, 1.8);
@@ -673,6 +732,12 @@ function stepFlight(dt) {
   }
   const prev = { ...flight.pos };
   const input = readInput();
+  lastInput = input;
+  // Control surfaces ease toward the pilot's hands, never snap.
+  const ease = 1 - Math.exp(-dt * 11);
+  for (const axis of ['pitch', 'roll', 'rudder']) {
+    surfaceDeflection[axis] += (input[axis] - surfaceDeflection[axis]) * ease;
+  }
   // Sub-step for stable ground contact at low frame rates.
   const steps = Math.max(1, Math.ceil(dt / (1 / 90)));
   const sub = dt / steps;
@@ -692,6 +757,8 @@ function stepFlight(dt) {
       hud.showToast(
         `★ ${visited.name} +${visited.points} — ${visited.blurb}`, 2.8);
       particles.burst(flight.pos, 30, 11, 0.9, 1.4, [1, 0.85, 0.4]);
+      popupAt(visited.pos, `★ +${visited.points}`, true);
+      hud.pulseCombo();
       if (freeSession.card.complete) {
         radio('freeFlight', { landmarksLeft: 0 },
           { priority: PRIORITY.ROUTINE, cooldown: 30 });
@@ -730,6 +797,9 @@ function stepFlight(dt) {
       : `Ring +${ringEvent.points} · combo ×${run.comboMultiplier().toFixed(2)}`, 1.5);
     const ringPos = mission.rings[run.ringIndex - 1].pos;
     particles.burst(ringPos, 34, 13, 0.85, 1.5, [1, 0.8, 0.36]);
+    popupAt(ringPos, `+${ringEvent.points}`,
+      ringEvent.accuracy > 0.82);
+    hud.pulseCombo();
     if (run.ringsDone) hud.showToast(`All rings — land at ${AIRFIELDS[mission.destination].name}`, 2.4);
   } else if (ringEvent && ringEvent.type === 'clipped') {
     sound.clipped();
@@ -779,6 +849,10 @@ function stepFlight(dt) {
           : `Mailbag ${dist.toFixed(0)} m wide — no bonus`, 2.4);
       }
       particles.burst(mailbag.pos, 22, 7, 0.8, 1.4, [0.85, 0.78, 0.6]);
+      if (run.drop && run.drop.points > 0) {
+        popupAt(mailbag.pos, `+${run.drop.points}`, run.drop.points > 900);
+        hud.pulseCombo();
+      }
       mailbag = null;
     }
   }
@@ -826,8 +900,17 @@ function stepFlight(dt) {
     warningBeepTimer = flight.stalled ? 0.55 : 1.4;
   }
 
-  // Exhaust, wingtip vapour, ground spray, storm rain.
+  // Exhaust, wingtip vapour, ground spray, storm rain. Slamming
+  // the throttle open coughs a proper puff of rich-mixture smoke.
   const basis = flight.basis();
+  if (flight.throttle > 0.82 && exhaustPuffArmed) {
+    exhaustPuffArmed = false;
+    const puffPos = vAdd(flight.pos,
+      vAdd(vScale(basis.fwd, -4.6), vScale(basis.up, -0.9)));
+    particles.burst(puffPos, 16, 5, 1.1, 1.3, [0.36, 0.34, 0.36]);
+  } else if (flight.throttle < 0.45) {
+    exhaustPuffArmed = true;
+  }
   exhaustAccumulator += dt * (6 + flight.throttle * 26);
   while (exhaustAccumulator > 1) {
     exhaustAccumulator -= 1;
@@ -855,7 +938,38 @@ function stepFlight(dt) {
     }
   }
 
-  sound.updateFlight(flight.throttle, flight.speed, flight.engineOn);
+  const acceleration = accelTracker.update(flight.speed, dt);
+  flight.acceleration = acceleration;
+  sound.updateFlight(
+    flight.throttle, flight.speed, flight.engineOn,
+    engineLoad(flight.throttle, flight.gForce, flight.vel.y),
+    windLevel(flight.speed, flight.stalled));
+  hud.setVignette(flight.onGround ? 0 : vignetteOpacity(flight.gForce));
+
+  // The coach: next one thing, exactly when it matters.
+  const dropTarget = mission.rescue && rescueBoat
+    ? rescueBoat.posAt(run.time) : mission.dropZone;
+  hud.showCoach(coach.update({
+    onGround: flight.onGround,
+    airborneOnce: flight.airborneOnce,
+    throttle: flight.throttle,
+    speedKnots: flight.speedKnots,
+    pitch: flight.pitch,
+    roll: flight.roll,
+    ringIndex: run.ringIndex,
+    ringsTotal: mission.rings.length,
+    ringsDone: run.ringsDone,
+    dropReady: !!mission.dropZone && !run.drop && !mailbag,
+    dropDistance: dropTarget
+      ? Math.hypot(flight.pos.x - dropTarget.x,
+        flight.pos.z - dropTarget.z) : null,
+    targetDistance: run.nextRing
+      ? vDist(flight.pos, run.nextRing.pos) : null,
+    heightAboveGround: flight.pos.y
+      - Math.max(terrainHeight(flight.pos.x, flight.pos.z), 0),
+    freeFlight: !!mission.freeFlight,
+    time: elapsed,
+  }));
 
   // Contract completion / stranded checks. Free flight never ends
   // on a landing: a full stop on a strip is a fuel and repair stop.
@@ -908,8 +1022,25 @@ function updateCamera(dt) {
     return;
   }
   if (cameraMode === 'cockpit') {
-    cameraPos = vAdd(flight.pos, vAdd(vScale(basis.up, 2.35), vScale(basis.fwd, 3.7)));
-    cameraTarget = vAdd(cameraPos, vAdd(vScale(basis.fwd, 120), vScale(basis.up, -5.5)));
+    // The pilot's head rides the airframe: buffet, turbulence and
+    // the touchdown thump all arrive here, scaled down a touch.
+    const headShake = SHOT ? 0 : shakeAmplitude({
+      buffet: flight.buffet,
+      turbulence: flight.onGround ? 0 : weather.shake(),
+      speed: flight.speed,
+      onGround: flight.onGround,
+      groundSpeed: flight.speed,
+      touchdownImpulse: touchdownImpulse(
+        touchdownSink, elapsed - touchdownAt),
+    }) * 0.16;
+    const jitter = headShake > 0.004
+      ? v3((Math.random() - 0.5) * headShake,
+        (Math.random() - 0.5) * headShake, 0) : v3();
+    cameraPos = vAdd(flight.pos,
+      vAdd(vScale(basis.up, 2.35), vScale(basis.fwd, 3.7)));
+    cameraTarget = vAdd(cameraPos,
+      vAdd(vScale(basis.fwd, 120),
+        vAdd(vScale(basis.up, -5.5), jitter)));
     return;
   }
   // Chase: damped position behind and above, looking past the nose.
@@ -922,8 +1053,15 @@ function updateCamera(dt) {
     lerp(cameraPos.y, desired.y, blend), lerp(cameraPos.z, desired.z, blend));
   const minY = Math.max(terrainHeight(cameraPos.x, cameraPos.z), 0) + 4;
   if (cameraPos.y < minY) cameraPos.y = minY;
-  const shake = flight.buffet * 0.55 + (crashTimer > 0 ? 0.8 : 0)
-    + (flight.onGround ? 0 : weather.shake() * 0.35);
+  const shake = shakeAmplitude({
+    buffet: flight.buffet,
+    turbulence: flight.onGround ? 0 : weather.shake(),
+    speed: flight.speed,
+    onGround: flight.onGround,
+    groundSpeed: flight.speed,
+    touchdownImpulse: touchdownImpulse(
+      touchdownSink, elapsed - touchdownAt),
+  }) + (crashTimer > 0 ? 0.8 : 0);
   const jitter = shake > 0 && !SHOT
     ? v3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0) : v3();
   cameraTarget = vAdd(flight.pos, vAdd(vScale(basis.fwd, 46), vAdd(v3(0, 2.2, 0), jitter)));
@@ -987,13 +1125,16 @@ function updateMarkers(viewProj) {
 function render(dt) {
   renderer.resize();
   updateCamera(dt);
+  const kick = SHOT || photo.active ? 0
+    : fovKick(flight.speed, flight.pitch, flight.acceleration || 0);
   const fov = photo.active ? 52
-    : cameraMode === 'cockpit' ? 68 : 60 + clamp(flight.speed / 9, 0, 9);
+    : cameraMode === 'cockpit' ? 68 + kick * 0.55 : 60 + kick;
   const proj = matPerspective(fov, renderer.aspect, 0.5, 17000);
   const up = cameraMode === 'cockpit' && !photo.active
     ? flight.basis().up : v3(0, 1, 0);
   const view = matLookAt(cameraPos, cameraTarget, up);
   const viewProj = matMultiply(proj, view);
+  lastViewProj = viewProj;
   const time = SHOT ? 14.25 : elapsed;
   // Weather folds into the palette every frame: fog, greying cloud
   // light, and the lightning flash all arrive through here.
@@ -1190,6 +1331,19 @@ function render(dt) {
   // The plane, prop blur over blades at power, nav lamps.
   const planePose = matFromPose(flight.pos, flight.yaw, flight.pitch, flight.roll);
   renderer.draw(meshes.plane, planePose, MODE.LIT);
+  // Control surfaces follow the pilot's hands: ailerons oppose,
+  // elevator and rudder track pitch and yaw input.
+  const surf = surfaceDeflection;
+  const hinge = (x, y, z, rot) => matMultiply(planePose,
+    matMultiply(matTranslate(x, y, z), rot));
+  renderer.draw(meshes.aileronR,
+    hinge(0, 1.12, 0.55, matRotateX(-surf.roll * 0.42)), MODE.LIT);
+  renderer.draw(meshes.aileronL,
+    hinge(0, 1.12, 0.55, matRotateX(surf.roll * 0.42)), MODE.LIT);
+  renderer.draw(meshes.elevator,
+    hinge(0, 0.42, 5.95, matRotateX(surf.pitch * 0.45)), MODE.LIT);
+  renderer.draw(meshes.rudder,
+    hinge(0, 0.45, 5.75, matRotateY(surf.rudder * 0.5)), MODE.LIT);
   propAngle = (propAngle + dt * (4 + flight.throttle * 95)) % (Math.PI * 2);
   if (cameraMode !== 'cockpit') {
     renderer.draw(meshes.prop,
@@ -1197,7 +1351,9 @@ function render(dt) {
   }
   if (flight.throttle > 0.22 || flight.speed > 24) {
     renderer.draw(meshes.propBlur, planePose, MODE.GHOST,
-      cameraMode === 'cockpit' ? 0.07 : 0.16 + flight.throttle * 0.14);
+      cameraMode === 'cockpit' ? 0.07
+        : 0.10 + flight.throttle * 0.16
+          + clamp(flight.speed / 900, 0, 0.07));
   }
   const strobe = (time % 1.15) < 0.09 ? 1 : 0.55;
   renderer.draw(meshes.navLights, planePose, MODE.EMISSIVE, strobe);
@@ -1322,6 +1478,12 @@ function frame(stamp) {
       boatPos: rescueBoat ? rescueBoat.posAt(run.time) : null,
       traffic: allTraffic(elapsed),
     });
+    hud.drawRainGlass(
+      cameraMode === 'cockpit' ? weather.state.rain : 0,
+      flight.speed, dt);
+  } else {
+    hud.drawRainGlass(0, 0, 0);
+    if (state !== 'flying') hud.showCoach(null);
   }
   render(SHOT ? 0.016 : dt);
 }

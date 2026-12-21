@@ -94,19 +94,20 @@ export class SoundEngine {
     if (this.master) this.master.gain.value = muted ? 0 : 0.9;
   }
 
-  // Called every frame while flying.
-  updateFlight(throttle, airSpeed, engineOn) {
+  // Called every frame while flying. `load` is the engine working
+  // against G and climb (see feel.js); `wind` is the airspeed rush.
+  updateFlight(throttle, airSpeed, engineOn, load = throttle, wind = null) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const rpm = engineOn ? 0.24 + throttle * 0.76 : Math.min(0.3, airSpeed / 160);
-    const base = 42 + rpm * 96;
+    const base = 42 + rpm * 96 + Math.max(0, load - throttle) * 26;
     for (const osc of this.engineOsc) osc.frequency.setTargetAtTime(base, t, 0.09);
     this.putter.frequency.setTargetAtTime(14 + rpm * 34, t, 0.09);
-    this.putterGain.gain.setTargetAtTime(engineOn ? 0.018 + throttle * 0.03 : 0, t, 0.1);
-    this.engineGain.gain.setTargetAtTime(engineOn ? 0.05 + throttle * 0.13 : 0.012, t, 0.12);
+    this.putterGain.gain.setTargetAtTime(engineOn ? 0.018 + load * 0.034 : 0, t, 0.1);
+    this.engineGain.gain.setTargetAtTime(engineOn ? 0.05 + load * 0.14 : 0.012, t, 0.12);
     this.engineFilter.frequency.setTargetAtTime(340 + rpm * 1250, t, 0.1);
-    const wind = Math.pow(Math.min(airSpeed / 92, 1.25), 2) * 0.16;
-    this.windGain.gain.setTargetAtTime(wind, t, 0.15);
+    const rush = wind ?? Math.pow(Math.min(airSpeed / 92, 1.25), 2) * 0.16;
+    this.windGain.gain.setTargetAtTime(rush, t, 0.15);
     this.windFilter.frequency.setTargetAtTime(380 + airSpeed * 13, t, 0.15);
   }
 
@@ -226,9 +227,15 @@ export class SoundEngine {
   warningBeep() { this.tone(880, 0.13, 'square', 0.055); }
   click() { this.tone(660, 0.07, 'triangle', 0.08); }
   takeoff() { this.noiseBurst(0.7, 0.05, 1400); this.tone(392, 0.5, 'triangle', 0.09, 0.05, 523.25); }
-  touchdown(greased) {
-    this.noiseBurst(0.22, greased ? 0.05 : 0.14, 900);
-    this.tone(greased ? 1180 : 740, 0.3, 'sine', 0.045, 0.02, 520); // tyre chirp
+  // Tyre chirp and gear thump, both proportional to sink rate: a
+  // greaser whispers, a firm arrival announces itself.
+  touchdown(greased, sinkRate = 1.5) {
+    const firmness = Math.min(1, Math.max(0, (sinkRate - 0.8) / 4.5));
+    this.noiseBurst(0.22, 0.04 + firmness * 0.16, 900);
+    this.tone(greased ? 1180 : 740, 0.3, 'sine',
+      0.035 + firmness * 0.04, 0.02, 520); // tyre chirp
+    this.tone(74, 0.42, 'sine', 0.05 + firmness * 0.24, 0, 44); // thump
+    if (firmness > 0.55) this.noiseBurst(0.3, 0.12, 420, 0.05);
   }
   hardLanding() { this.noiseBurst(0.5, 0.3, 520); this.tone(82, 0.5, 'sine', 0.3, 0, 46); }
   crash() {

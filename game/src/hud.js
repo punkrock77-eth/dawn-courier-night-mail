@@ -78,6 +78,98 @@ export class Hud {
     this.atcTimer = seconds;
   }
 
+  // Contextual coach prompt: one key chip, one short sentence,
+  // only while the lesson is actually in front of the pilot.
+  showCoach(step) {
+    const el = $('coach');
+    if (!step) {
+      el.classList.add('hidden');
+      this.coachId = null;
+      return;
+    }
+    if (this.coachId !== step.id) {
+      this.coachId = step.id;
+      $('coach-key').textContent = step.key;
+      $('coach-text').textContent = step.text;
+      el.classList.remove('hidden');
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    }
+  }
+
+  // Floating score juice at a screen position (the ring, the drop
+  // circle, the landmark) so points land where they were earned.
+  scorePopup(text, x, y, big = false) {
+    const el = document.createElement('div');
+    el.className = big ? 'score-popup big' : 'score-popup';
+    el.textContent = text;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    $('score-popups').appendChild(el);
+    setTimeout(() => el.remove(), 1550);
+  }
+
+  pulseCombo() {
+    const el = $('combo-value');
+    el.classList.remove('pulse');
+    void el.offsetWidth;
+    el.classList.add('pulse');
+  }
+
+  setVignette(opacity) {
+    $('g-vignette').style.opacity = opacity.toFixed(3);
+  }
+
+  // Rain on the cockpit windscreen: droplets bead, streak upward
+  // in the slipstream, and clear when the shower passes. Drawn on
+  // a 2D canvas over the 3D view, only in cockpit view.
+  drawRainGlass(intensity, speed, dt) {
+    const canvas = $('rain-glass');
+    if (intensity < 0.06) {
+      canvas.classList.add('hidden');
+      this.droplets = [];
+      return;
+    }
+    canvas.classList.remove('hidden');
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    this.droplets = this.droplets || [];
+    const target = Math.round(intensity * 130);
+    while (this.droplets.length < target) {
+      this.droplets.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 1 + Math.random() * 2.6,
+        v: 0.4 + Math.random(),
+      });
+    }
+    this.droplets.length = Math.min(this.droplets.length, target + 20);
+    ctx.strokeStyle = 'rgba(210,235,255,.55)';
+    ctx.fillStyle = 'rgba(220,242,255,.5)';
+    ctx.lineWidth = 1.4;
+    for (const d of this.droplets) {
+      const streak = d.r * (2 + speed / 14) * d.v;
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x + streak * 0.22, d.y - streak);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+      d.y -= dt * (30 + speed * 3.4) * d.v;
+      d.x += dt * speed * 0.55 * d.v;
+      if (d.y < -12 || d.x > canvas.width + 12) {
+        d.x = Math.random() * canvas.width;
+        d.y = canvas.height + 8;
+      }
+    }
+  }
+
   setWeather(report) {
     if (!report) return;
     const key = report.text;

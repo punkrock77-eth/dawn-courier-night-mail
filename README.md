@@ -56,6 +56,15 @@ weather broadcasts, traffic advisories for the ferry, the crop-sprayer and
 Tomas's floatplane, route checks and the odd word about the postmistress's
 biscuits — and never talks over itself.
 
+New pilots are coached in the moment, not buried in a manual: one click
+on **Fly now** and short prompts appear exactly when each control is first
+needed — throttle, rotate, bank, ring, drop, flare — then retire for good
+once a contract is completed. The airframe talks back, too: camera shake
+from turbulence, stall buffet and overspeed, a touchdown thump scaled by
+sink rate, a G vignette in hard turns, an FOV kick in the dive, rain
+streaking the cockpit windscreen, control surfaces that move with your
+hands, and score popups where the points were earned.
+
 ## Flying
 
 - **W / S** throttle (Shift / Ctrl also work)
@@ -118,6 +127,9 @@ node tests/test-flight.mjs
 - `game/src/rescue.js` — the Maren: drift, swell, beacon signal, drop scoring
 - `game/src/traffic.js` — the ferry, crop-sprayer and floatplane circuits
 - `game/src/photomode.js` — orbit camera, presets and dolly for photo mode
+- `game/src/coach.js` — contextual first-flight prompts, one lesson at a time
+- `game/src/feel.js` — shake, touchdown impulse, G vignette, FOV kick and
+  engine-load curves (pure, unit-tested)
 - `game/src/hud.js` — compass, tapes, instrument cluster, minimap, weather
   and PAPI readouts, tower strip
 - `game/src/audio.js` — synthesized engine, wind, rain, thunder, chimes, pad
