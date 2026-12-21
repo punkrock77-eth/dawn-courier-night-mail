@@ -4,6 +4,7 @@
 
 import { clamp, v3, vSub, vDot, vLerp, vDist, DEG } from './math3d.js';
 import { AIRFIELDS } from './world.js';
+import { rescueDebrief, RescueBoat } from './rescue.js';
 
 const ring = (x, y, z, heading) => ({ pos: v3(x, y, z), heading });
 
@@ -84,7 +85,47 @@ export const MISSIONS = [
       ring(700, 175, 500, 298), ring(0, 108, 745, 180),
     ],
   },
+  {
+    id: 'storm-rescue',
+    name: '5 · Storm Rescue',
+    route: 'Ember → the Maren → Ember',
+    palette: 'dusk', rain: true, rescue: true,
+    start: 'ember', destination: 'ember',
+    wind: v3(-8, 0, 5), gust: 7.5,
+    fuel: 96, ringRadius: 27, parTime: 470, parScore: 12800,
+    brief: 'The fishing boat Maren has lost her engine east of the '
+      + 'volcano and is drifting in the storm with a sick crewman '
+      + 'aboard. Follow the rings out, ride her distress beacon in '
+      + 'through the rain, and drop the medical bag (X) right '
+      + 'alongside her. Then bring the plane home to Ember.',
+    dropZone: { x: 1980, z: -420, name: 'the Maren' },
+    rings: [
+      ring(620, 200, 820, 58), ring(1280, 260, 260, 72),
+      ring(1720, 240, -260, 66), ring(2050, 190, -760, 128),
+      ring(1500, 260, -1250, 262), ring(700, 300, -900, 238),
+      ring(-200, 215, 300, 196), ring(0, 108, 745, 180),
+    ],
+  },
 ];
+
+// Free flight is not a contract: no rings, no par, no grade. It
+// borrows the mission shape so the shell, HUD and weather can treat
+// it uniformly, and flags itself so scoring stays out of the way.
+export const FREE_FLIGHT = {
+  id: 'free-flight',
+  name: 'Free Flight',
+  route: 'Ember Field → wherever the light is good',
+  palette: 'dawn',
+  freeFlight: true,
+  start: 'ember', destination: 'ember',
+  wind: v3(3, 0, -2), gust: 1.6,
+  fuel: 100, ringRadius: 30, parTime: 0, parScore: 1,
+  brief: 'No route and no schedule. Change the time of day with T, '
+    + 'the weather with G, collect the eight landmarks, and land '
+    + 'wherever you like for fuel.',
+  dropZone: null,
+  rings: [],
+};
 
 export class ContractRun {
   constructor(mission) {
@@ -118,6 +159,14 @@ export class ContractRun {
     const points = dist >= 230 ? 0
       : Math.round(950 * Math.pow(1 - dist / 230, 1.4)) + (dist < 26 ? 350 : 0);
     this.drop = { dist, points };
+    this.score += points;
+    return this.drop;
+  }
+  // The medical bag is scored against a moving boat, on the kinder
+  // rescue curve, and remembered for the debrief.
+  scoreRescueDrop(dist) {
+    const points = RescueBoat.dropPoints(dist);
+    this.drop = { dist, points, rescue: true };
     this.score += points;
     return this.drop;
   }
@@ -194,10 +243,18 @@ export class ContractRun {
     rows.push(['Fuel remaining', `${flight.fuel.toFixed(0)}%  (+${fuelBonus})`]);
     rows.push(['Airframe', `${Math.max(0, flight.hull).toFixed(0)}%  (+${hullBonus})`]);
     rows.push(['Cargo intact', `${this.cargo.toFixed(0)}%  (+${cargoBonus})`]);
-    if (this.drop) {
+    if (this.drop && !this.mission.rescue) {
       rows.push(['Mailbag drop', this.drop.points > 0
         ? `${this.drop.dist.toFixed(0)} m from the circle  (+${this.drop.points})`
         : `${this.drop.dist.toFixed(0)} m wide — the village walks for it`]);
+    }
+    if (this.mission.rescue && this.rescueBoat) {
+      const debrief = rescueDebrief(this.rescueBoat, this, this.time);
+      this.score += debrief.bonus;
+      rows.push(...debrief.rows);
+      if (this.drop && this.drop.points > 0) {
+        note = 'The Maren has her medicine. The crew will make harbour.';
+      }
     }
     if (this.thermalTime > 4) {
       rows.push(['Thermal riding', `${this.thermalTime.toFixed(0)} s of free lift`]);

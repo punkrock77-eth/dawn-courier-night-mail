@@ -4,6 +4,8 @@
 import { clamp, wrapDeg, DEG } from './math3d.js';
 import { terrainHeight, AIRFIELDS } from './world.js';
 import { formatTime } from './missions.js';
+import { bestApproach, approachCallout } from './approach.js';
+import { LANDMARKS } from './freeflight.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -67,7 +69,59 @@ export class Hud {
     this.toastTimer = seconds;
   }
 
-  update(dt, flight, run, targetDist) {
+  // Tower transmissions get their own strip above the instruments so
+  // a radio call never fights a scoring toast for the same pixels.
+  showAtc(text, seconds = 4) {
+    const el = $('atc');
+    el.textContent = text;
+    el.classList.remove('hidden');
+    this.atcTimer = seconds;
+  }
+
+  setWeather(report) {
+    if (!report) return;
+    const key = report.text;
+    if (key === this.lastWeather) return;
+    this.lastWeather = key;
+    $('weather-box').innerHTML =
+      `<b>WEATHER</b><br>${report.label} · wind `
+      + `${String(report.windFrom).padStart(3, '0')}°/${report.windKnots} kt<br>`
+      + `vis ${report.visibilityKm} km · ${report.rain}<br>${report.turbulence}`;
+  }
+
+  // Mirror the world's PAPI lamps in the HUD for the approach the
+  // pilot is actually flying; hidden when no approach is relevant.
+  updatePapi(flight, preferredFieldId) {
+    const box = $('papi-box');
+    if (flight.onGround) {
+      box.classList.add('hidden');
+      return null;
+    }
+    const evaluation = bestApproach(
+      AIRFIELDS, flight.pos, flight.heading, preferredFieldId);
+    if (!evaluation) {
+      box.classList.add('hidden');
+      return null;
+    }
+    box.classList.remove('hidden');
+    const lamps = $('papi-lamps').children;
+    evaluation.lamps.forEach((white, i) => {
+      lamps[i].className = white ? 'white' : 'red';
+    });
+    $('papi-verdict').textContent =
+      `${evaluation.end.field.name.split(' ')[0].toUpperCase()} `
+      + evaluation.verdict.replace('-', ' ').toUpperCase();
+    return evaluation;
+  }
+
+  update(dt, flight, run, targetDist, extras = {}) {
+    this.extras = extras;
+    if (extras.weather) this.setWeather(extras.weather);
+    if (this.atcTimer > 0) {
+      this.atcTimer -= dt;
+      if (this.atcTimer <= 0) $('atc').classList.add('hidden');
+    }
+    this.papi = this.updatePapi(flight, run.mission.destination);
     const heading = flight.heading;
     // Compass: middle copy of the strip, 42 px per 10 degrees.
     $('compass-strip').style.transform =
@@ -91,16 +145,43 @@ export class Hud {
 
     const mission = run.mission;
     let objective, sub;
-    if (flight.onGround && !flight.airborneOnce) {
+    if (mission.freeFlight) {
+      const card = extras.landmarkCard;
+      const near = extras.nearestLandmark;
+      if (flight.onGround && !flight.airborneOnce) {
+        objective = 'Free flight — take off when ready';
+        sub = 'T time of day · G weather · H photo mode';
+      } else if (card && card.complete) {
+        objective = 'Landmark card complete';
+        sub = extras.logbook || 'The isles are yours';
+      } else if (near) {
+        objective = `Visit ${near.landmark.name}`;
+        sub = `${card ? card.visitedCount : 0} of ${LANDMARKS.length} landmarks`
+          + ` · ${(near.distance / 1000).toFixed(1)} km · bearing ${near.bearing}°`;
+      } else {
+        objective = 'Free flight';
+        sub = extras.logbook || 'Explore the Ember Isles';
+      }
+    } else if (flight.onGround && !flight.airborneOnce) {
       objective = 'Full throttle, then pull back at 55 knots';
       sub = `${mission.route} · W/S throttle · ↑ rotate`;
+    } else if (mission.rescue && run.ringsDone && !run.drop) {
+      objective = 'Drop the medical bag by the Maren';
+      sub = extras.rescue
+        ? `Beacon ${extras.rescue.label} · ${(extras.rescue.distance / 1000).toFixed(1)} km`
+          + ` · bearing ${extras.rescue.bearing}° · X to drop`
+        : 'Follow the beacon · X to drop';
     } else if (!run.ringsDone) {
-      objective = 'Fly through the gold ring';
+      objective = mission.rescue && run.ringIndex >= 3
+        ? 'Find the Maren — follow the beacon'
+        : 'Fly through the gold ring';
       sub = `Ring ${run.ringIndex + 1} of ${mission.rings.length}`
-        + (targetDist != null ? ` · ${(targetDist / 1000).toFixed(1)} km` : '');
+        + (targetDist != null ? ` · ${(targetDist / 1000).toFixed(1)} km` : '')
+        + (extras.rescue ? ` · beacon ${extras.rescue.label}` : '');
     } else {
       objective = `Land at ${AIRFIELDS[mission.destination].name}`;
-      sub = 'Flaps down, 60 knots, grease it on the centreline'
+      sub = (this.papi ? approachCallout(this.papi)
+        : 'Flaps down, 60 knots, grease it on the centreline')
         + (targetDist != null ? ` · ${(targetDist / 1000).toFixed(1)} km` : '');
     }
     const key = objective + sub;
@@ -115,8 +196,10 @@ export class Hud {
     $('throttle-value').textContent = `${Math.round(flight.throttle * 100)}%`;
     $('config-value').textContent =
       `FLAPS ${flight.flaps ? 'DOWN' : 'UP'} · FUEL ${Math.round(flight.fuel)}% · HULL ${Math.max(0, Math.round(flight.hull))}%`
-      + ` · CARGO ${Math.round(run.cargo)}%`
-      + (run.drop ? '' : ' · BAG READY (X)');
+      + (mission.freeFlight
+        ? ` · ${extras.timeLabel || ''} · ${extras.weather ? extras.weather.label : ''}`
+        : ` · CARGO ${Math.round(run.cargo)}%`
+          + (run.drop || !mission.dropZone ? '' : ' · BAG READY (X)'));
 
     const warning = $('warning');
     let warnText = '';
@@ -175,6 +258,45 @@ export class Hud {
       ctx.arc(px(dz.x), pz(dz.z), 1.8, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
+    }
+    // Free-flight landmarks: gold stars still to visit, green ticks
+    // for the ones already on the card.
+    if (run.mission.freeFlight && this.extras && this.extras.landmarkCard) {
+      const card = this.extras.landmarkCard;
+      for (const mark of LANDMARKS) {
+        const done = card.visited.has(mark.id);
+        ctx.fillStyle = done ? '#51d88a' : '#ffc95e';
+        ctx.font = '800 11px ui-monospace, monospace';
+        ctx.fillText(done ? '✓' : '★', px(mark.pos.x) - 4, pz(mark.pos.z) + 4);
+      }
+    }
+    // The distressed boat: an orange diamond with a beacon ring.
+    if (this.extras && this.extras.boatPos) {
+      const bp = this.extras.boatPos;
+      ctx.save();
+      ctx.translate(px(bp.x), pz(bp.z));
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#f2762e';
+      ctx.fillRect(-4.5, -4.5, 9, 9);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(px(bp.x), pz(bp.z), 9, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(242,118,46,.85)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+    // Neighbouring traffic as small pale triangles.
+    if (this.extras && this.extras.traffic) {
+      for (const plane of this.extras.traffic) {
+        ctx.save();
+        ctx.translate(px(plane.pos.x), pz(plane.pos.z));
+        ctx.rotate(plane.heading * DEG);
+        ctx.fillStyle = 'rgba(220,240,255,.9)';
+        ctx.beginPath();
+        ctx.moveTo(0, -5); ctx.lineTo(3.6, 4); ctx.lineTo(-3.6, 4);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
     }
     // Plane arrow
     ctx.save();

@@ -5,6 +5,14 @@ import { FlightModel } from '../game/src/flight.js';
 import { MISSIONS, ContractRun } from '../game/src/missions.js';
 import { terrainHeight, AIRFIELDS, onRunway, thermalLift, PALETTES } from '../game/src/world.js';
 import { v3, angleDelta, clamp } from '../game/src/math3d.js';
+import { WeatherSystem, WEATHER_PRESETS } from '../game/src/weather.js';
+import { AtcQueue, PRIORITY, trafficCall, routeDeviation } from '../game/src/atc.js';
+import { papiLamps, papiVerdict, approachEnd, evaluateApproach, bestApproach, reilBrightness } from '../game/src/approach.js';
+import { LandmarkCard, FreeFlightSession, nextTimeOfDay, LANDMARKS } from '../game/src/freeflight.js';
+import { RescueBoat } from '../game/src/rescue.js';
+import { allTraffic, nearestTraffic } from '../game/src/traffic.js';
+import { PhotoCamera, orbitShellOk } from '../game/src/photomode.js';
+import { FREE_FLIGHT } from '../game/src/missions.js';
 
 const idle = { pitch: 0, roll: 0, rudder: 0, throttleDelta: 0, brake: false };
 let passed = 0;
@@ -146,6 +154,139 @@ check('night mail contract is complete and flyable on paper', () => {
         `${mission.id} ring at ${r.pos.x},${r.pos.z} only ${(r.pos.y - ground).toFixed(0)} m over terrain`);
     }
   }
+});
+
+check('weather evolves deterministically and storms flash', () => {
+  const a = new WeatherSystem('storm-run', 42);
+  const b = new WeatherSystem('storm-run', 42);
+  let flashes = 0;
+  for (let t = 0; t < 240; t += 0.5) {
+    const events = a.update(0.5);
+    b.update(0.5);
+    if (events.includes('lightning')) flashes++;
+  }
+  assert(flashes > 3, `only ${flashes} lightning strikes in 4 minutes`);
+  assert(Math.abs(a.state.rain - b.state.rain) < 1e-9, 'same seed, same sky');
+  assert(a.state.rain > 0.35 && a.state.visibility < 0.85);
+  const calm = new WeatherSystem('dawn-mail', 7);
+  calm.update(30);
+  assert(calm.state.rain === 0 && calm.state.visibility > 0.9);
+  const fogged = new WeatherSystem('free-flight', 3);
+  fogged.setPreset('fog');
+  fogged.update(30);
+  const palette = fogged.applyToPalette({
+    fog: [0.8, 0.85, 0.9], fogNear: 3000, fogFar: 11000,
+    skyTop: [0.2, 0.4, 0.8], skyHorizon: [0.8, 0.9, 0.97],
+    skyAmbient: [0.5, 0.6, 0.7], sunColor: [1, 1, 1],
+  });
+  assert(palette.fogFar < 5200, `fog far ${palette.fogFar}`);
+  const report = a.describe(v3(-8, 0, 5));
+  assert(report.windKnots > 0 && report.text.includes('kt'));
+  assert(WEATHER_PRESETS.storm.lightningEvery > 0);
+});
+
+check('atc queue respects priority, gap and cooldown', () => {
+  const q = new AtcQueue({ minGap: 3 });
+  assert(q.enqueue('chatter', {}, { now: 0, priority: PRIORITY.CHATTER }));
+  assert(q.enqueue('fuel', {}, { now: 0, priority: PRIORITY.WARNING }));
+  const first = q.update(0);
+  assert(first.topic === 'fuel', 'warning jumps chatter');
+  assert(q.update(1) === null, 'minimum gap holds');
+  const second = q.update(4);
+  assert(second.topic === 'chatter');
+  assert(!q.enqueue('fuel', {}, { now: 5, cooldown: 60 }),
+    'cooldown refuses a repeat');
+  const call = trafficCall(
+    { pos: v3(0, 200, 0), heading: 0 },
+    { pos: v3(300, 210, -520) });
+  assert(call.clock === 1 && call.side === 'right');
+  assert(routeDeviation(0, 95, 2000).severity === 'lost');
+  assert(routeDeviation(0, 12, 2000).severity === 'on-route');
+});
+
+check('papi lamps read the glide slope correctly', () => {
+  assert(papiVerdict(papiLamps(4.2)) === 'too-high');
+  assert(papiVerdict(papiLamps(3.0)) === 'on-slope');
+  assert(papiVerdict(papiLamps(2.0)) === 'too-low');
+  const field = AIRFIELDS.ember;
+  const end = approachEnd(field, -1); // landing south, heading 180
+  assert(end.heading === 180);
+  const onSlope = evaluateApproach(
+    end, v3(0, field.elev + 105, -950), 180);
+  assert(onSlope.relevant && onSlope.verdict === 'on-slope',
+    `eye angle ${onSlope.eyeAngle}`);
+  const high = evaluateApproach(
+    end, v3(0, field.elev + 260, -950), 180);
+  assert(high.verdict === 'too-high' && high.heightError > 80);
+  const best = bestApproach(AIRFIELDS, v3(4, 122, 618), 179, 'ember');
+  assert(best && best.end.field.id === 'ember');
+  const reil = reilBrightness(0.04);
+  assert(reil.left > 0.9 && reil.right < 0.2);
+});
+
+check('free flight landmark card and time cycle', () => {
+  assert(nextTimeOfDay('dawn') === 'midday');
+  assert(nextTimeOfDay('night') === 'dawn');
+  assert(FREE_FLIGHT.freeFlight && FREE_FLIGHT.rings.length === 0);
+  const card = new LandmarkCard();
+  const lighthouse = LANDMARKS[0];
+  assert(card.check(v3(lighthouse.pos.x, 900, lighthouse.pos.z), true) === null,
+    'too high does not count as a visit');
+  const got = card.check(
+    v3(lighthouse.pos.x + 60, 220, lighthouse.pos.z), true, 100);
+  assert(got && got.id === 'lighthouse' && card.score === got.points);
+  assert(card.check(lighthouse.pos, true) === null, 'no double counting');
+  const near = card.nearest(v3(0, 200, 1250));
+  assert(near && near.distance > 0 && near.bearing >= 0);
+  const session = new FreeFlightSession();
+  assert(session.cycleTime() === 'midday');
+  const f = new FlightModel();
+  f.fuel = 22; f.hull = 61;
+  assert(session.serviceStop(f) && f.fuel === 100 && f.hull === 100);
+});
+
+check('storm rescue boat drifts, signals and scores', () => {
+  assert(MISSIONS.length === 5 && MISSIONS[4].rescue);
+  const boat = new RescueBoat();
+  const start = boat.posAt(0);
+  const later = boat.posAt(360);
+  assert(later.x > start.x + 220, 'storm pushes her east');
+  assert(Math.hypot(later.x - start.x, later.z - start.z) < 1600,
+    'but she stays in her sea room');
+  const far = boat.signalAt(v3(0, 300, 1250), 60, 0.9);
+  const nearPos = boat.posAt(60);
+  const near = boat.signalAt(
+    v3(nearPos.x - 500, 150, nearPos.z + 300), 60, 0.9);
+  assert(near.signal > far.signal + 0.3);
+  assert(boat.found, 'a close low pass finds her');
+  assert(RescueBoat.dropPoints(30) > 1600);
+  assert(RescueBoat.dropPoints(500) === 0);
+  const run = new ContractRun(MISSIONS[4]);
+  run.rescueBoat = boat;
+  assert(run.scoreRescueDrop(45).points > 1500);
+});
+
+check('traffic flies its circuits and photo orbit stays sane', () => {
+  const planes = allTraffic(120);
+  assert(planes.length === 3);
+  for (const plane of planes) {
+    assert(plane.pos.y > 60 && plane.pos.y < 420);
+    assert(Number.isFinite(plane.heading));
+  }
+  const moved = allTraffic(180)[0];
+  assert(Math.hypot(moved.pos.x - planes[0].pos.x,
+    moved.pos.z - planes[0].pos.z) > 400, 'traffic actually moves');
+  assert(nearestTraffic(planes[0].pos, 120, 300) !== null);
+  const camera = new PhotoCamera();
+  camera.enter(90);
+  camera.preset(4);
+  camera.update(2);
+  assert(orbitShellOk(camera, v3(0, 200, 0), 90));
+  camera.steer(1, -1);
+  camera.dolly(120);
+  camera.update(2);
+  assert(orbitShellOk(camera, v3(0, 200, 0), 90));
+  assert(camera.hint().includes('Photo mode'));
 });
 
 console.log(`\n${passed} checks passed`);

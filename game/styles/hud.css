@@ -139,7 +139,52 @@ button { font: inherit; cursor: pointer; border: none; border-radius: 12px; }
 #result-note { color: #bfe6f5; font-size: 14px; margin: 8px 0 6px; line-height: 1.45; }
 #fade { position: fixed; inset: 0; background: #06141f; opacity: 0; pointer-events: none;
   transition: opacity .45s; z-index: 9; }
+/* ---------- tower, weather, PAPI, photo mode ---------- */
+#atc { position: fixed; left: 50%; bottom: 176px; transform: translateX(-50%);
+  max-width: 640px; width: max-content; padding: 9px 18px; border-radius: 10px;
+  background: rgba(6, 26, 38, .78); border: 1px solid rgba(125, 240, 200, .45);
+  color: #d9fff2; font-size: 15px; font-weight: 650; text-align: center;
+  text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; z-index: 4; }
+#weather-box { position: fixed; left: 14px; bottom: 52px; padding: 8px 12px;
+  font: 600 12px ui-monospace, Menlo, monospace; color: #cfe8f2;
+  max-width: 250px; line-height: 1.5; }
+#weather-box b { color: #ffcf8f; letter-spacing: .14em; font-size: 10px; }
+#papi-box { position: fixed; right: 14px; bottom: 224px; padding: 8px 12px;
+  text-align: center; min-width: 118px; }
+#papi-lamps { display: flex; gap: 7px; justify-content: center; margin: 5px 0 4px; }
+#papi-lamps span { width: 19px; height: 19px; border-radius: 50%;
+  background: #3a3f45; border: 2px solid rgba(255,233,196,.6);
+  box-shadow: inset 0 0 5px rgba(0,0,0,.7); }
+#papi-lamps span.white { background: #fff6da;
+  box-shadow: 0 0 14px rgba(255,240,200,.95); }
+#papi-lamps span.red { background: #ff4a3d;
+  box-shadow: 0 0 14px rgba(255,74,61,.9); }
+#papi-verdict { font: 700 11px ui-monospace, Menlo, monospace; color: #ffe9c4;
+  letter-spacing: .06em; }
+#photo-hint { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+  padding: 9px 20px; border-radius: 999px; background: rgba(6,26,38,.72);
+  border: 1px solid rgba(255,205,140,.5); color: #fff3da; font-size: 14px;
+  font-weight: 650; pointer-events: none; z-index: 6; white-space: nowrap; }
+#title-actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+#free-button { background: rgba(8,34,48,.78); color: #ffe9c4;
+  border: 1.5px solid rgba(125,240,200,.65); font-weight: 850;
+  font-size: 17px; padding: 13px 26px; border-radius: 12px; }
+#free-button:hover { filter: brightness(1.25); }
+/* Five contract cards need a tighter title layout. */
+#title-screen { padding: 1.2vh 5vw; }
+#title-card h1 { font-size: clamp(32px, 3.9vw, 44px); margin: 3px 0 5px; }
+#mission-list { gap: 4px; margin: 8px 0 7px; }
+.mission-card { padding: 5px 12px; }
+.mission-name { font-size: 15.5px; }
+.mission-desc { font-size: 11.2px; line-height: 1.28; }
+#title-sub { font-size: 13.5px; line-height: 1.36; }
+#title-controls { margin-bottom: 9px; font-size: 11.5px; gap: 4px 14px; }
+#start-button { padding: 11px 30px; font-size: 17px; }
+#free-button { padding: 10px 22px; font-size: 15.5px; }
+#title-foot { margin-top: 8px; }
 @media (max-width: 900px) {
   #compass { width: 300px; } #minimap { width: 116px; height: 116px; }
   #instruments { width: 400px; } .tape { display: none; }
+  #weather-box, #papi-box { display: none; }
+  #atc { bottom: 150px; max-width: 88vw; font-size: 13px; }
 }

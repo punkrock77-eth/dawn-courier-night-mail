@@ -12,9 +12,16 @@ import {
   buildBlobShadowMesh, ParticleSystem,
 } from './plane.js';
 import { FlightModel } from './flight.js';
-import { MISSIONS, ContractRun, formatTime } from './missions.js';
+import { MISSIONS, FREE_FLIGHT, ContractRun, formatTime } from './missions.js';
 import { Hud } from './hud.js';
 import { SoundEngine } from './audio.js';
+import { WeatherSystem } from './weather.js';
+import { AtcQueue, PRIORITY, trafficCall, routeDeviation } from './atc.js';
+import { bothEnds, reilBrightness } from './approach.js';
+import { FreeFlightSession, TIME_LABELS } from './freeflight.js';
+import { RescueBoat, RESCUE_ANCHOR } from './rescue.js';
+import { allTraffic, nearestTraffic } from './traffic.js';
+import { PhotoCamera } from './photomode.js';
 import {
   clamp, lerp, v3, vAdd, vSub, vScale, vLen, vDist, matMultiply, matPerspective,
   matLookAt, matTranslate, matScale, matRotateZ, matFromPose, poseBasis, headingOf,
@@ -125,6 +132,50 @@ function buildLandingLightMesh() {
   return b.build();
 }
 meshes.landingLight = renderer.upload(buildLandingLightMesh());
+// Approach lamps: one sphere geometry, drawn white or red per lamp
+// state, scaled up for REIL strobes so they punch through rain.
+function buildLampMesh(color) {
+  const b = new MeshBuilder();
+  b.sphere(0, 0, 0, 1, 10, 7, color);
+  b.box(-0.18, -1.5, -0.18, 0.18, 0, 0.18, hexColor('#2b2f36'));
+  return b.build();
+}
+meshes.lampWhite = renderer.upload(buildLampMesh(hexColor('#fff6da')));
+meshes.lampRed = renderer.upload(buildLampMesh(hexColor('#ff4a3d')));
+// The Maren: a working fishing boat — hull, wheelhouse, mast, boom,
+// orange life ring and a distress flare burning at the stern.
+function buildBoatMesh() {
+  const b = new MeshBuilder();
+  const hull = hexColor('#31556b'), hullStripe = hexColor('#c63b2a');
+  const cabin = hexColor('#f2e4c8'), roof = hexColor('#4d6472');
+  b.box(-3.4, 0.4, -11, 3.4, 3.0, 7.5, hull);
+  b.roofPrism(-3.4, 2.6, 7.5, 3.4, 4.4, 12.5, hull, hull);
+  b.box(-3.55, 2.2, -11.1, 3.55, 3.05, 7.6, hullStripe);
+  b.box(-2.5, 3.0, -6.5, 2.5, 6.4, -1.5, cabin);
+  b.box(-2.8, 6.4, -6.9, 2.8, 7.1, -1.1, roof);
+  b.box(-2.2, 4.9, -6.65, 2.2, 6.0, -6.4, hexColor('#274b5c'));
+  b.pose(v3(0, 3, 1.5), 0, 0, 0);
+  b.latheY([[0, 0.32], [13.5, 0.18]], 7, hexColor('#6b4a2f'));
+  b.identity();
+  b.pose(v3(0, 12.5, 4.6), 0, 58, 0);
+  b.latheY([[0, 0.16], [8.5, 0.11]], 6, hexColor('#6b4a2f'));
+  b.identity();
+  b.pose(v3(2.75, 4.6, -4), 0, 0, 90);
+  b.torus(1.05, 0.34, 14, 7, hexColor('#f2762e'));
+  b.identity();
+  for (let i = 0; i < 5; i++) {
+    b.box(-2.4 + i * 1.2, 3.05, 3.4, -1.5 + i * 1.2, 4.15, 5.6,
+      i % 2 ? hexColor('#c9b083') : hexColor('#7d8b93'));
+  }
+  return b.build();
+}
+meshes.boat = renderer.upload(buildBoatMesh());
+function buildFlareMesh() {
+  const b = new MeshBuilder();
+  b.sphere(0, 0, 0, 1.15, 10, 7, hexColor('#ff9a3d'));
+  return b.build();
+}
+meshes.flare = renderer.upload(buildFlareMesh());
 
 function buildRingMesh(radius, color) {
   const b = new MeshBuilder();
@@ -169,11 +220,25 @@ let mailbag = null;          // {pos, vel, spin} while it falls
 let radioFlags = {};         // tower lines already spoken this contract
 let thermalToastAt = -99;
 let smokeAccumulator = 0;
+let weather = new WeatherSystem('dawn-mail');
+let atc = new AtcQueue();
+let freeSession = null;      // FreeFlightSession while free flying
+let rescueBoat = null;       // RescueBoat during contract five
+let rescueSignal = null;     // latest beacon reading
+let photo = new PhotoCamera();
+let atcTimers = { weather: 55, traffic: 26, chatter: 95, route: 30 };
+let beaconPipTimer = 0;
+let servicedThisStop = false;
+
+let paletteName = 'dawn';
+let activeMission = MISSIONS[0];
 
 function setupMission(index) {
   missionIndex = index;
   const mission = MISSIONS[index];
-  palette = PALETTES[mission.palette];
+  activeMission = mission;
+  paletteName = mission.palette;
+  palette = PALETTES[paletteName];
   run = new ContractRun(mission);
   flight.reset(AIRFIELDS[mission.start]);
   flight.fuel = mission.fuel;
@@ -182,19 +247,119 @@ function setupMission(index) {
     upcoming: buildRingMesh(mission.ringRadius, hexColor('#57c8d8')),
     done: buildRingMesh(mission.ringRadius, hexColor('#51d88a')),
   };
+  weather = new WeatherSystem(mission.id);
+  atc = new AtcQueue();
+  atcTimers = { weather: 55, traffic: 26, chatter: 95, route: 30 };
+  freeSession = null;
+  rescueBoat = mission.rescue ? new RescueBoat(RESCUE_ANCHOR) : null;
+  run.rescueBoat = rescueBoat;
+  rescueSignal = null;
+  photo.exit();
+  $('photo-hint').classList.add('hidden');
   crashTimer = -1;
   resultShown = false;
   mailbag = null;
   radioFlags = {};
+  servicedThisStop = false;
   particles.items.length = 0;
 }
 
-// Tower radio: one squelch-blipped line per milestone per contract.
-function radio(key, line) {
-  if (radioFlags[key]) return;
-  radioFlags[key] = true;
-  sound.radio();
-  hud.showToast(`Tower: “${line}”`, 2.6);
+function setupFreeFlight() {
+  activeMission = FREE_FLIGHT;
+  paletteName = 'dawn';
+  palette = PALETTES.dawn;
+  run = new ContractRun(FREE_FLIGHT);
+  flight.reset(AIRFIELDS.ember);
+  flight.fuel = 100;
+  ringMeshes = null;
+  weather = new WeatherSystem('free-flight');
+  atc = new AtcQueue();
+  atcTimers = { weather: 70, traffic: 30, chatter: 80, route: 9999 };
+  freeSession = new FreeFlightSession();
+  rescueBoat = null;
+  rescueSignal = null;
+  photo.exit();
+  $('photo-hint').classList.add('hidden');
+  crashTimer = -1;
+  resultShown = false;
+  mailbag = null;
+  radioFlags = {};
+  servicedThisStop = false;
+  particles.items.length = 0;
+}
+
+function currentMission() {
+  return activeMission;
+}
+
+// Tower radio goes through the ATC queue now: priorities, cooldowns
+// and a minimum gap, so calls never stomp on each other. `once`
+// topics still fire a single time per contract.
+function radio(topic, context = {}, options = {}) {
+  if (options.once) {
+    if (radioFlags[topic]) return false;
+    radioFlags[topic] = true;
+  }
+  return atc.enqueue(topic, context, { now: elapsed, ...options });
+}
+
+function pumpAtc() {
+  const message = atc.update(elapsed);
+  if (message) {
+    sound.radio();
+    hud.showAtc(message.text, Math.max(2.6, message.until - elapsed));
+  }
+}
+
+// Periodic tower work: weather broadcasts, traffic advisories,
+// route checks and the odd bit of colour, each on its own timer.
+function stepAtc(dt) {
+  const mission = currentMission();
+  for (const key of Object.keys(atcTimers)) atcTimers[key] -= dt;
+  if (atcTimers.weather <= 0 && flight.airborneOnce) {
+    atcTimers.weather = 95;
+    radio('weather', { spoken: weather.describe(mission.wind).spoken },
+      { cooldown: 80 });
+  }
+  if (atcTimers.traffic <= 0 && !flight.onGround) {
+    atcTimers.traffic = 34;
+    const near = nearestTraffic(flight.pos, elapsed, 2400);
+    if (near) {
+      const call = trafficCall(
+        { pos: flight.pos, heading: flight.heading }, near);
+      radio('traffic', {
+        clock: call.clock,
+        distance: call.distance,
+        relative: call.relative,
+        trafficName: near.callsign,
+        side: call.side,
+      }, {
+        priority: call.conflict ? PRIORITY.WARNING : PRIORITY.ROUTINE,
+        cooldown: call.conflict ? 18 : 55,
+      });
+    }
+  }
+  if (atcTimers.route <= 0 && !flight.onGround && run.nextRing) {
+    atcTimers.route = 38;
+    const target = run.nextRing.pos;
+    const bearing = headingOf(vSub(target, flight.pos));
+    const deviation = routeDeviation(
+      flight.heading, bearing, vDist(flight.pos, target));
+    if (deviation.severity !== 'on-route') {
+      radio('offRoute', {
+        side: deviation.side,
+        bearing: Math.round(bearing),
+        distanceKm: (vDist(flight.pos, target) / 1000).toFixed(1),
+      }, { priority: PRIORITY.WARNING, cooldown: 50 });
+    }
+  }
+  if (atcTimers.chatter <= 0 && flight.airborneOnce && !flight.onGround) {
+    atcTimers.chatter = 130;
+    radio(freeSession ? 'freeFlight' : 'chatter', {
+      landmarksLeft: freeSession ? freeSession.card.remaining : 0,
+    }, { priority: PRIORITY.CHATTER, cooldown: 120 });
+  }
+  pumpAtc();
 }
 
 function refreshMissionList() {
@@ -248,21 +413,46 @@ function startMission(index) {
   cameraTarget = { ...flight.pos };
 }
 
+function startFreeFlight() {
+  setupFreeFlight();
+  state = 'flying';
+  cameraMode = 'chase';
+  $('title-screen').classList.add('hidden');
+  $('result-screen').classList.add('hidden');
+  $('pause-screen').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  sound.ensureStarted();
+  hud.showToast('Free flight — T for time, G for weather, H for photos', 2.6);
+  radio('freeFlight', { landmarksLeft: freeSession.card.remaining },
+    { cooldown: 60 });
+  const back = poseBasis(flight.yaw, 0, 0).fwd;
+  cameraPos = vAdd(flight.pos, vAdd(vScale(back, -34), v3(0, 11, 0)));
+  cameraTarget = { ...flight.pos };
+}
+
 function showResult(crashed) {
   state = 'result';
   resultShown = true;
   sound.stopFlight();
-  const mission = MISSIONS[missionIndex];
+  sound.setRain(0);
+  const mission = currentMission();
   $('result-screen').classList.remove('hidden');
   if (crashed) {
-    $('result-kicker').textContent = 'CONTRACT LOST';
+    $('result-kicker').textContent = mission.freeFlight
+      ? 'FREE FLIGHT OVER' : 'CONTRACT LOST';
     $('result-title').textContent = flight.survived ? 'Ditched' : 'Wrecked';
     $('result-grade').textContent = '—';
-    $('result-table').innerHTML = [
-      ['Rings', `${run.ringsHit} / ${mission.rings.length}`],
-      ['Score', `${run.score}`],
-      ['Time', formatTime(run.time)],
-    ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    $('result-table').innerHTML = (mission.freeFlight && freeSession
+      ? [
+        ['Landmarks', `${freeSession.card.visitedCount} / ${freeSession.card.landmarks.length}`],
+        ['Exploration', `${run.score} points`],
+        ['Logbook', freeSession.logbookLine()],
+      ]
+      : [
+        ['Rings', `${run.ringsHit} / ${mission.rings.length}`],
+        ['Score', `${run.score}`],
+        ['Time', formatTime(run.time)],
+      ]).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     $('result-note').textContent = flight.crashed;
     $('next-button').classList.add('hidden');
   } else {
@@ -291,7 +481,14 @@ addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (state === 'title' && (e.code === 'Enter' || e.code === 'Space')) startMission(missionIndex);
+  if (photo.active && (e.code === 'KeyH' || e.code === 'Escape')) exitPhotoMode();
+  else if (photo.active && /^Digit[1-5]$/.test(e.code)) {
+    const preset = photo.preset(e.code.slice(5));
+    if (preset) $('photo-hint').textContent = photo.hint();
+  } else if (state === 'title' && (e.code === 'Enter' || e.code === 'Space')) startMission(missionIndex);
+  else if (state === 'flying' && e.code === 'KeyH') enterPhotoMode();
+  else if (state === 'flying' && e.code === 'KeyT') cycleTimeOfDay();
+  else if (state === 'flying' && e.code === 'KeyG') cycleWeather();
   else if (state === 'flying' && (e.code === 'KeyP' || e.code === 'Escape')) pauseGame();
   else if (state === 'paused' && (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Enter')) resumeGame();
   else if (state === 'flying' && e.code === 'KeyF') {
@@ -313,7 +510,58 @@ addEventListener('mousemove', (e) => {
   mouseSteer.x = clamp((e.clientX / innerWidth - 0.5) * 2.4, -1, 1);
   mouseSteer.y = clamp((0.5 - e.clientY / innerHeight) * 2.4, -1, 1);
   mouseSteer.active = Math.abs(mouseSteer.x) > 0.14 || Math.abs(mouseSteer.y) > 0.14;
+  if (photo.active) {
+    photo.steer((e.clientX / innerWidth - 0.5) * 2,
+      (e.clientY / innerHeight - 0.5) * 2);
+    $('photo-hint').textContent = photo.hint();
+  }
 });
+addEventListener('wheel', (e) => {
+  if (photo.active) photo.dolly(e.deltaY);
+}, { passive: true });
+
+// Photo mode freezes the flight and hides every instrument; the
+// plane hangs in the light while the pilot composes the shot.
+function enterPhotoMode() {
+  photo.enter(flight.yaw);
+  $('hud').classList.add('hidden');
+  $('photo-hint').textContent = photo.hint();
+  $('photo-hint').classList.remove('hidden');
+  sound.stopFlight();
+  sound.setRain(0);
+}
+function exitPhotoMode() {
+  photo.exit();
+  $('photo-hint').classList.add('hidden');
+  if (state === 'flying') $('hud').classList.remove('hidden');
+  sound.ensureStarted();
+}
+
+// T cycles the light. In free flight it is the whole point; on a
+// contract it still works, because a courier may admire a sunset.
+function cycleTimeOfDay() {
+  const order = ['dawn', 'midday', 'dusk', 'night'];
+  paletteName = freeSession
+    ? freeSession.cycleTime()
+    : order[(order.indexOf(paletteName) + 1) % order.length];
+  palette = PALETTES[paletteName];
+  hud.showToast(`${TIME_LABELS[paletteName]} over the Ember Isles`, 1.8);
+  sound.click();
+  if (paletteName === 'night') {
+    radio('night', {}, { cooldown: 90 });
+  }
+}
+
+// G stirs the front: clear, breeze, showers, storm, sea fog.
+function cycleWeather() {
+  const name = weather.cycle();
+  hud.showToast(`Weather turning: ${weather.state.label}`, 1.8);
+  sound.click();
+  radio('weather',
+    { spoken: weather.describe(currentMission().wind).spoken },
+    { cooldown: 20, priority: PRIORITY.WARNING });
+  return name;
+}
 addEventListener('pointerdown', () => sound.ensureStarted());
 addEventListener('resize', () => renderer.resize());
 document.addEventListener('visibilitychange', () => {
@@ -336,6 +584,10 @@ function readInput() {
 // Throw the mailbag out: it keeps the plane's velocity, then gravity and
 // drag take it. Lead the circle — the bag drifts with the wind.
 function dropMailbag() {
+  if (!currentMission().dropZone) {
+    hud.showToast('No bag aboard in free flight', 1.2);
+    return;
+  }
   if (run.drop || mailbag || flight.onGround) {
     if (!flight.onGround) hud.showToast('The bag is already away', 1.2);
     return;
@@ -347,7 +599,9 @@ function dropMailbag() {
     spin: 0,
   };
   sound.dropWhistle();
-  hud.showToast(`Mailbag away — ${MISSIONS[missionIndex].dropZone.name} below`, 1.8);
+  hud.showToast(currentMission().rescue
+    ? 'Medical bag away — right alongside her, courier'
+    : `Mailbag away — ${currentMission().dropZone.name} below`, 1.8);
 }
 
 function pauseGame() {
@@ -364,10 +618,13 @@ function resumeGame() {
 }
 
 $('start-button').addEventListener('click', () => { sound.ensureStarted(); startMission(missionIndex); });
+$('free-button').addEventListener('click', () => { sound.ensureStarted(); startFreeFlight(); });
 $('resume-button').addEventListener('click', resumeGame);
-$('restart-button').addEventListener('click', () => startMission(missionIndex));
+$('restart-button').addEventListener('click',
+  () => (freeSession ? startFreeFlight() : startMission(missionIndex)));
 $('quit-button').addEventListener('click', showTitle);
-$('retry-button').addEventListener('click', () => startMission(missionIndex));
+$('retry-button').addEventListener('click',
+  () => (freeSession ? startFreeFlight() : startMission(missionIndex)));
 $('menu-button').addEventListener('click', showTitle);
 $('next-button').addEventListener('click', () => startMission(Math.min(MISSIONS.length - 1, missionIndex + 1)));
 
@@ -397,9 +654,14 @@ function handleEvents(events) {
 }
 
 function stepFlight(dt) {
-  const mission = MISSIONS[missionIndex];
-  const gust = mission.gust * Math.sin(elapsed * 0.7) * Math.sin(elapsed * 0.23 + 1.7);
-  const wind = vAdd(mission.wind, v3(gust, 0, gust * 0.6));
+  const mission = currentMission();
+  // The front evolves whether the pilot watches it or not; lightning
+  // flashes the sky now and the thunder rolls in seconds later.
+  for (const event of weather.update(dt)) {
+    if (event === 'thunder') sound.thunder();
+  }
+  sound.setRain(weather.state.rain);
+  const wind = weather.windAt(mission.wind, elapsed);
   const lift = flight.onGround ? 0 : thermalLift(flight.pos.x, flight.pos.y, flight.pos.z);
   if (lift > 1.2) {
     run.thermalTime += dt;
@@ -418,6 +680,46 @@ function stepFlight(dt) {
   for (let i = 0; i < steps; i++) events = events.concat(flight.step(sub, input, { wind, lift }));
   handleEvents(events.filter((e) => e !== 'stall' && e !== 'rough-ground'));
   run.time += dt;
+  if (!flight.onGround) servicedThisStop = false;
+
+  // Free flight: landmark card, logbook, exploration score.
+  if (freeSession) {
+    const visited = freeSession.update(dt, flight);
+    run.score = freeSession.card.score;
+    run.combo = freeSession.card.visitedCount;
+    if (visited) {
+      sound.landmark();
+      hud.showToast(
+        `★ ${visited.name} +${visited.points} — ${visited.blurb}`, 2.8);
+      particles.burst(flight.pos, 30, 11, 0.9, 1.4, [1, 0.85, 0.4]);
+      if (freeSession.card.complete) {
+        radio('freeFlight', { landmarksLeft: 0 },
+          { priority: PRIORITY.ROUTINE, cooldown: 30 });
+      }
+    }
+  }
+
+  // Rescue: track the beacon, pip faster as it strengthens, and
+  // let the tower relay bearings while the boat is still unseen.
+  if (rescueBoat) {
+    rescueSignal = rescueBoat.signalAt(
+      flight.pos, run.time, weather.state.rain);
+    beaconPipTimer -= dt;
+    if (!flight.onGround && beaconPipTimer <= 0) {
+      beaconPipTimer = 2.4 - rescueSignal.signal * 1.7;
+      sound.beaconPip(rescueSignal.signal);
+    }
+    if (rescueBoat.found && !radioFlags.rescueFound) {
+      radioFlags.rescueFound = true;
+      hud.showToast('The Maren in sight — orange flare at her stern', 2.6);
+      radio('rescue', {
+        bearing: rescueSignal.bearing,
+        signal: rescueSignal.label,
+        drift: 'east with the storm',
+      }, { priority: PRIORITY.WARNING, cooldown: 60 });
+    }
+  }
+  stepAtc(dt);
 
   // Ring passing.
   const ringEvent = run.checkRing(prev, flight.pos);
@@ -454,32 +756,67 @@ function stepFlight(dt) {
     mailbag.pos = vAdd(mailbag.pos, vScale(mailbag.vel, dt));
     const ground = Math.max(terrainHeight(mailbag.pos.x, mailbag.pos.z), 0);
     if (mailbag.pos.y <= ground + 1.2) {
-      const dz = mission.dropZone;
-      const dist = Math.hypot(mailbag.pos.x - dz.x, mailbag.pos.z - dz.z);
-      const result = run.scoreDrop(dist);
-      sound.dropThud(result.points > 0);
-      hud.showToast(result.points > 0
-        ? `Mailbag ${dist.toFixed(0)} m from the circle +${result.points}`
-        : `Mailbag ${dist.toFixed(0)} m wide — no bonus`, 2.4);
+      if (mission.rescue && rescueBoat) {
+        const boat = rescueBoat.posAt(run.time);
+        const dist = Math.hypot(mailbag.pos.x - boat.x, mailbag.pos.z - boat.z);
+        const result = run.scoreRescueDrop(dist);
+        sound.dropThud(result.points > 0);
+        hud.showToast(result.points > 0
+          ? `${RescueBoat.dropVerdict(dist)} +${result.points}`
+          : RescueBoat.dropVerdict(dist), 3);
+        radio('rescue', {
+          bearing: rescueSignal ? rescueSignal.bearing : 0,
+          signal: rescueSignal ? rescueSignal.label : 'faint',
+          drift: 'east with the storm',
+        }, { priority: PRIORITY.WARNING, cooldown: 45 });
+      } else {
+        const dz = mission.dropZone;
+        const dist = Math.hypot(mailbag.pos.x - dz.x, mailbag.pos.z - dz.z);
+        const result = run.scoreDrop(dist);
+        sound.dropThud(result.points > 0);
+        hud.showToast(result.points > 0
+          ? `Mailbag ${dist.toFixed(0)} m from the circle +${result.points}`
+          : `Mailbag ${dist.toFixed(0)} m wide — no bonus`, 2.4);
+      }
       particles.burst(mailbag.pos, 22, 7, 0.8, 1.4, [0.85, 0.78, 0.6]);
       mailbag = null;
     }
   }
 
-  // Tower radio milestones.
-  if (flight.airborneOnce && !flight.onGround) {
-    radio('airborne', mission.night
-      ? 'Night mail away. Strip lights stay on for you.'
-      : 'Courier away. Winds as briefed, good hunting.');
+  // Tower radio milestones, through the queue with real context.
+  if (flight.airborneOnce && !flight.onGround && !mission.freeFlight) {
+    radio(paletteName === 'night' ? 'night' : 'airborne', {
+      time: formatTime(run.time),
+      windNote: `Wind ${weather.describe(mission.wind).windKnots} knots.`,
+      hazard: mission.rescue ? 'storm cells east of the volcano'
+        : 'gulls over the harbour',
+    }, { once: true, cooldown: 9999 });
   }
-  if (run.ringIndex === Math.ceil(mission.rings.length / 2)) {
-    radio('halfway', 'Half the route done. Village is watching for the bag.');
+  if (!mission.freeFlight
+    && run.ringIndex === Math.ceil(mission.rings.length / 2)) {
+    radio('halfway',
+      { ringsLeft: mission.rings.length - run.ringIndex },
+      { once: true, cooldown: 9999 });
   }
-  if (run.ringsDone && !flight.onGround) {
-    radio('final', `${AIRFIELDS[mission.destination].name} tower: cleared to land, wind ${Math.round(vLen(mission.wind) * 1.94)} knots.`);
+  if (!mission.freeFlight && run.ringsDone && !flight.onGround
+    && (!mission.rescue || run.drop)) {
+    radio('final', {
+      field: AIRFIELDS[mission.destination].name,
+      windKnots: weather.describe(mission.wind).windKnots,
+    }, { once: true, cooldown: 9999 });
   }
-  if (flight.fuel < 18 && flight.fuel > 0) {
-    radio('fuel', 'Tanks look thin from here. Bring her home.');
+  if (mission.rescue && rescueSignal && !rescueBoat.found
+    && run.ringIndex >= 2) {
+    radio('rescue', {
+      bearing: rescueSignal.bearing,
+      signal: rescueSignal.label,
+      drift: 'east with the storm',
+    }, { cooldown: 75 });
+  }
+  if (flight.fuel < 18 && flight.fuel > 0 && !mission.freeFlight) {
+    radio('fuel', {}, {
+      priority: PRIORITY.WARNING, cooldown: 70,
+    });
   }
 
   // Stall / low-fuel beeper.
@@ -509,8 +846,9 @@ function stepFlight(dt) {
     particles.spawn(vAdd(flight.pos, v3(0, -2.6, 0)),
       vAdd(vScale(flight.vel, -0.25), v3(0, 3.5, 0)), 0.6, 1.1, [0.78, 0.72, 0.6], 3);
   }
-  if (mission.rain && !flight.onGround) {
-    for (let i = 0; i < 7; i++) {
+  if (weather.state.rain > 0.05 && !flight.onGround) {
+    const drops = Math.round(2 + weather.state.rain * 11);
+    for (let i = 0; i < drops; i++) {
       const around = vAdd(cameraPos, v3((Math.random() - 0.5) * 90,
         Math.random() * 46, (Math.random() - 0.5) * 90));
       particles.spawn(around, vAdd(wind, v3(0, -38, 0)), 0.55, 0.32, [0.75, 0.85, 0.95], 0);
@@ -519,12 +857,24 @@ function stepFlight(dt) {
 
   sound.updateFlight(flight.throttle, flight.speed, flight.engineOn);
 
-  // Contract completion / stranded checks.
+  // Contract completion / stranded checks. Free flight never ends
+  // on a landing: a full stop on a strip is a fuel and repair stop.
   if (flight.crashed && crashTimer > 0) {
     crashTimer -= dt;
     if (crashTimer <= 0 && !resultShown) showResult(true);
-  } else if (!flight.crashed && flight.onGround && flight.airborneOnce && flight.speed < 3.2) {
-    if (run.ringsDone && flight.touchdown) {
+  } else if (!flight.crashed && flight.onGround && flight.airborneOnce
+    && flight.speed < 3.2) {
+    if (mission.freeFlight && freeSession) {
+      if (!servicedThisStop && flight.touchdown
+        && flight.touchdown.field) {
+        servicedThisStop = true;
+        const serviced = freeSession.serviceStop(flight);
+        hud.showToast(serviced
+          ? 'Fuelled and patched — the isles are still yours'
+          : 'Down safe. Take off again whenever you like', 2.4);
+        sound.touchdown(true);
+      }
+    } else if (run.ringsDone && flight.touchdown) {
       run.gradeLanding(flight.touchdown, flight);
       showResult(false);
     } else if (flight.fuel <= 0 && flight.throttle < 0.05) {
@@ -538,6 +888,15 @@ function stepFlight(dt) {
 // ---- cameras ----
 function updateCamera(dt) {
   const basis = flight.basis();
+  if (photo.active) {
+    photo.update(dt);
+    const floor = Math.max(
+      terrainHeight(flight.pos.x, flight.pos.z), 0) + 3.5;
+    const frame = photo.frame(flight.pos, flight.yaw, floor);
+    cameraPos = frame.eye;
+    cameraTarget = frame.target;
+    return;
+  }
   if (state === 'title' || (SHOT === 'title')) {
     const field = AIRFIELDS.ember;
     const t = SHOT ? 0.65 : elapsed * 0.045;
@@ -563,7 +922,8 @@ function updateCamera(dt) {
     lerp(cameraPos.y, desired.y, blend), lerp(cameraPos.z, desired.z, blend));
   const minY = Math.max(terrainHeight(cameraPos.x, cameraPos.z), 0) + 4;
   if (cameraPos.y < minY) cameraPos.y = minY;
-  const shake = flight.buffet * 0.55 + (crashTimer > 0 ? 0.8 : 0);
+  const shake = flight.buffet * 0.55 + (crashTimer > 0 ? 0.8 : 0)
+    + (flight.onGround ? 0 : weather.shake() * 0.35);
   const jitter = shake > 0 && !SHOT
     ? v3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0) : v3();
   cameraTarget = vAdd(flight.pos, vAdd(vScale(basis.fwd, 46), vAdd(v3(0, 2.2, 0), jitter)));
@@ -579,9 +939,15 @@ function projectToScreen(point, viewProj) {
 }
 
 function updateMarkers(viewProj) {
-  const mission = MISSIONS[missionIndex];
+  const mission = currentMission();
+  const landmark = freeSession
+    ? freeSession.card.nearest(flight.pos) : null;
   const target = run.nextRing ? run.nextRing.pos
-    : runwayPoint(AIRFIELDS[mission.destination], 0, 0, AIRFIELDS[mission.destination].elev + 8);
+    : mission.rescue && rescueBoat && !run.drop
+      ? rescueBoat.posAt(run.time)
+      : landmark ? landmark.landmark.pos
+        : runwayPoint(AIRFIELDS[mission.destination], 0, 0,
+          AIRFIELDS[mission.destination].elev + 8);
   const arrow = $('target-arrow');
   const screen = projectToScreen(target, viewProj);
   const margin = 74;
@@ -621,13 +987,18 @@ function updateMarkers(viewProj) {
 function render(dt) {
   renderer.resize();
   updateCamera(dt);
-  const fov = cameraMode === 'cockpit' ? 68 : 60 + clamp(flight.speed / 9, 0, 9);
+  const fov = photo.active ? 52
+    : cameraMode === 'cockpit' ? 68 : 60 + clamp(flight.speed / 9, 0, 9);
   const proj = matPerspective(fov, renderer.aspect, 0.5, 17000);
-  const up = cameraMode === 'cockpit' ? flight.basis().up : v3(0, 1, 0);
+  const up = cameraMode === 'cockpit' && !photo.active
+    ? flight.basis().up : v3(0, 1, 0);
   const view = matLookAt(cameraPos, cameraTarget, up);
   const viewProj = matMultiply(proj, view);
   const time = SHOT ? 14.25 : elapsed;
-  renderer.beginFrame(viewProj, cameraPos, palette, time);
+  // Weather folds into the palette every frame: fog, greying cloud
+  // light, and the lightning flash all arrive through here.
+  const livePalette = weather.applyToPalette(palette);
+  renderer.beginFrame(viewProj, cameraPos, livePalette, time);
   const identity = matFromPose(v3(), 0, 0, 0);
 
   renderer.draw(meshes.sky,
@@ -640,12 +1011,15 @@ function render(dt) {
   // Drifting clouds (ping-pong so the wrap never pops).
   const drift = Math.sin(time * 0.008) * 620;
   renderer.draw(meshes.clouds, matTranslate(drift, 0, drift * 0.35), MODE.LIT,
-    palette.night ? 0.5 : 0.94);
+    (palette.night ? 0.5 : 0.94)
+    * (0.35 + weather.state.cloudCover * 0.65));
 
-  // Windsocks point downwind and droop in light air.
-  const mission = MISSIONS[missionIndex];
-  const windHeading = headingOf(mission.wind);
-  const droop = clamp(26 - vLen(mission.wind) * 2.6, 2, 24);
+  // Windsocks point downwind and droop in light air, following the
+  // live veering wind rather than the briefed one.
+  const mission = currentMission();
+  const liveWind = weather.windAt(mission.wind, time);
+  const windHeading = headingOf(liveWind);
+  const droop = clamp(26 - vLen(liveWind) * 2.6, 2, 24);
   for (const sock of scenery.windsocks) {
     renderer.draw(meshes.windsock, matFromPose(sock, windHeading + 180, -droop, 0), MODE.LIT);
   }
@@ -657,6 +1031,71 @@ function render(dt) {
   const beamYaw = (time * 21) % 360;
   renderer.draw(meshes.beam, matFromPose(scenery.lighthouseLamp, beamYaw, 1.5, 0), MODE.GHOST, 0.10);
   renderer.draw(meshes.beam, matFromPose(scenery.lighthouseLamp, beamYaw + 180, 1.5, 0), MODE.GHOST, 0.10);
+
+  // PAPI rows and REIL strobes at both ends of both strips. Lamp
+  // colours come from the pilot's actual eye angle, so the world
+  // and the HUD indicator always agree.
+  const reil = reilBrightness(time);
+  for (const field of Object.values(AIRFIELDS)) {
+    for (const end of bothEnds(field)) {
+      const aimDist = Math.hypot(
+        flight.pos.x - end.aim.x, flight.pos.z - end.aim.z);
+      const eyeAngle = Math.atan2(
+        Math.max(flight.pos.y - field.elev, 0), Math.max(aimDist, 12))
+        / DEG;
+      const thresholds = [3.50, 3.17, 2.83, 2.50];
+      end.lampPositions.forEach((lampPos, i) => {
+        const white = eyeAngle >= thresholds[i];
+        renderer.draw(white ? meshes.lampWhite : meshes.lampRed,
+          matMultiply(matFromPose(lampPos, end.heading, 0, 0),
+            matScale(1.35, 1.35, 1.35)),
+          MODE.EMISSIVE);
+      });
+      end.reilPositions.forEach((lampPos, i) => {
+        const bright = i === 0 ? reil.left : reil.right;
+        const scale = 0.7 + bright * 2.3;
+        renderer.draw(meshes.lampWhite,
+          matMultiply(matFromPose(lampPos, end.heading, 0, 0),
+            matScale(scale, scale, scale)),
+          MODE.EMISSIVE, 0.35 + bright * 0.65);
+      });
+    }
+  }
+
+  // Neighbouring traffic on their circuits, nav lamps and all.
+  for (const plane of allTraffic(time)) {
+    const pose = matFromPose(plane.pos, plane.heading, plane.pitch,
+      plane.roll);
+    const scaled = matMultiply(pose, matScale(0.92, 0.92, 0.92));
+    renderer.draw(meshes.plane, scaled, MODE.LIT);
+    renderer.draw(meshes.navLights, scaled, MODE.EMISSIVE, 0.8);
+    renderer.draw(meshes.propBlur, scaled, MODE.GHOST, 0.13);
+  }
+
+  // The Maren, rolling in the swell with her flare burning, and a
+  // beacon pillar so a searching pilot can pick her out of the rain.
+  if (rescueBoat) {
+    const boatPose = rescueBoat.poseAt(run.time);
+    renderer.draw(meshes.boat,
+      matFromPose(boatPose.pos, boatPose.yaw, boatPose.pitch,
+        boatPose.roll),
+      MODE.LIT);
+    const flarePos = v3(boatPose.pos.x, boatPose.pos.y + 8.5,
+      boatPose.pos.z);
+    const flareScale = 1.4 + Math.sin(time * 7.3) * 0.35;
+    renderer.draw(meshes.flare,
+      matMultiply(matFromPose(flarePos, 0, 0, 0),
+        matScale(flareScale, flareScale, flareScale)),
+      MODE.EMISSIVE);
+    renderer.draw(meshes.beacon,
+      matFromPose(v3(boatPose.pos.x, boatPose.pos.y + 120,
+        boatPose.pos.z), 0, 0, 0),
+      MODE.GHOST, 0.05 + Math.sin(time * 3.1) * 0.02);
+    if (!SHOT && Math.random() < 0.5) {
+      particles.spawn(flarePos, v3(2.5, 6.5, 1.5), 1.5, 1.1,
+        [1, 0.62, 0.28], 2.4);
+    }
+  }
 
   // Rings and the next ring's beacon.
   if (ringMeshes && (state !== 'title' || SHOT === 'title')) {
@@ -697,14 +1136,27 @@ function render(dt) {
     }
   }
 
-  // Mail-drop circle on the village green, pulsing until the bag is away.
+  // Mail-drop circle on the village green, pulsing until the bag is
+  // away. On the rescue contract the circle rides with the boat.
   if (!run.drop && mission.dropZone && state !== 'title') {
-    const dz = mission.dropZone;
+    const dz = mission.rescue && rescueBoat
+      ? rescueBoat.posAt(run.time) : mission.dropZone;
     const gy = Math.max(terrainHeight(dz.x, dz.z), 0) + 1.6;
     const pulse = 1 + Math.sin(time * 3.4) * 0.05;
     renderer.draw(meshes.dropRing,
       matMultiply(matFromPose(v3(dz.x, gy, dz.z), 0, 90, 0), matScale(pulse, pulse, pulse)),
       MODE.EMISSIVE, 0.92);
+  }
+  // Free-flight landmark beacons: a soft pillar over the nearest
+  // unvisited place, so exploration has a thread to follow.
+  if (freeSession && state === 'flying') {
+    const near = freeSession.card.nearest(flight.pos);
+    if (near) {
+      const p = near.landmark.pos;
+      renderer.draw(meshes.beacon,
+        matFromPose(v3(p.x, p.y + 130, p.z), 0, 0, 0),
+        MODE.GHOST, 0.055 + Math.sin(time * 2.6) * 0.02);
+    }
   }
   if (mailbag) {
     renderer.draw(meshes.mailbag,
@@ -750,7 +1202,7 @@ function render(dt) {
   const strobe = (time % 1.15) < 0.09 ? 1 : 0.55;
   renderer.draw(meshes.navLights, planePose, MODE.EMISSIVE, strobe);
   // Landing light after dark (and at dusk).
-  if (palette.night || mission.palette === 'dusk') {
+  if (palette.night || paletteName === 'dusk') {
     const basis = flight.basis();
     const lampPos = vAdd(flight.pos, vAdd(vScale(basis.fwd, 5.4), vScale(basis.up, -0.6)));
     renderer.draw(meshes.landingLight,
@@ -795,6 +1247,32 @@ function stageShot(name) {
     flight.placeAt(v3(6, 122, 618), 179, -3.5, 4, 35);
     flight.flaps = 1; flight.fuel = 31; flight.throttle = 0.34;
     cameraMode = 'cockpit';
+  } else if (name === 'rescue') {
+    // Storm Rescue: low over the Maren in rain and failing light,
+    // beacon pillar up, medical bag still aboard.
+    setupMission(4);
+    run.ringIndex = 3; run.score = 5210; run.combo = 3; run.time = 238;
+    weather.setPreset('storm');
+    weather.update(30);
+    const boat = rescueBoat.posAt(run.time);
+    rescueSignal = rescueBoat.signalAt(
+      v3(boat.x - 300, 96, boat.z + 220), run.time, 0.9);
+    flight.placeAt(v3(boat.x - 300, 96, boat.z + 220), 54, -2, -14, 54);
+    flight.fuel = 64; flight.throttle = 0.62;
+    cameraMode = 'chase';
+  } else if (name === 'free') {
+    // Free flight at dusk over the lighthouse, landmark card open.
+    setupFreeFlight();
+    paletteName = 'dusk';
+    palette = PALETTES.dusk;
+    freeSession.timeOfDay = 'dusk';
+    freeSession.card.visited.add('ember-village');
+    freeSession.card.visited.add('turbines');
+    freeSession.card.score = 850;
+    run.score = 850; run.combo = 2; run.time = 402;
+    flight.placeAt(v3(-1980, 210, -1380), 318, 1, -22, 58);
+    flight.fuel = 78; flight.throttle = 0.66;
+    cameraMode = 'chase';
   } else { // rings: midday over the volcano
     setupMission(1);
     run.ringIndex = 5; run.score = 4720; run.combo = 6; run.time = 214;
@@ -803,7 +1281,16 @@ function stageShot(name) {
     cameraMode = 'chase';
   }
   const target = run.nextRing ? vDist(flight.pos, run.nextRing.pos) : 900;
-  hud.update(0.016, flight, run, target);
+  hud.update(0.016, flight, run, target, {
+    weather: weather.describe(currentMission().wind),
+    timeLabel: TIME_LABELS[paletteName],
+    landmarkCard: freeSession ? freeSession.card : null,
+    nearestLandmark: freeSession
+      ? freeSession.card.nearest(flight.pos) : null,
+    rescue: rescueSignal,
+    boatPos: rescueBoat ? rescueBoat.posAt(run.time) : null,
+    traffic: allTraffic(14.25),
+  });
 }
 
 // ---- main loop ----
@@ -812,13 +1299,29 @@ function frame(stamp) {
   requestAnimationFrame(frame);
   const dt = clamp((stamp - lastStamp) / 1000, 0, 0.05);
   lastStamp = stamp;
-  if (state !== 'paused' && !SHOT) elapsed += dt;
-  if (state === 'flying') {
+  if (state !== 'paused' && !SHOT && !photo.active) elapsed += dt;
+  if (state === 'flying' && !photo.active) {
     stepFlight(dt);
+    const mission = currentMission();
+    const landmark = freeSession
+      ? freeSession.card.nearest(flight.pos) : null;
     const target = run.nextRing ? vDist(flight.pos, run.nextRing.pos)
-      : vDist(flight.pos, v3(AIRFIELDS[MISSIONS[missionIndex].destination].cx, flight.pos.y,
-        AIRFIELDS[MISSIONS[missionIndex].destination].cz));
-    hud.update(dt, flight, run, target);
+      : mission.rescue && rescueBoat && !run.drop
+        ? vDist(flight.pos, rescueBoat.posAt(run.time))
+        : landmark ? landmark.distance
+          : vDist(flight.pos,
+            v3(AIRFIELDS[mission.destination].cx, flight.pos.y,
+              AIRFIELDS[mission.destination].cz));
+    hud.update(dt, flight, run, target, {
+      weather: weather.describe(mission.wind),
+      timeLabel: TIME_LABELS[paletteName],
+      landmarkCard: freeSession ? freeSession.card : null,
+      nearestLandmark: landmark,
+      logbook: freeSession ? freeSession.logbookLine() : null,
+      rescue: rescueSignal,
+      boatPos: rescueBoat ? rescueBoat.posAt(run.time) : null,
+      traffic: allTraffic(elapsed),
+    });
   }
   render(SHOT ? 0.016 : dt);
 }
@@ -826,5 +1329,16 @@ function frame(stamp) {
 setupMission(0);
 if (SHOT) stageShot(SHOT);
 else showTitle();
-window.__dawnCourier = { flight, get run() { return run; }, get state() { return state; }, MISSIONS };
+window.__dawnCourier = {
+  flight,
+  get run() { return run; },
+  get state() { return state; },
+  get mission() { return currentMission(); },
+  get weather() { return weather; },
+  get freeSession() { return freeSession; },
+  get rescueBoat() { return rescueBoat; },
+  MISSIONS,
+  startFreeFlight,
+  startMission,
+};
 requestAnimationFrame(frame);

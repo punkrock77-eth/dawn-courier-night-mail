@@ -163,8 +163,65 @@ export class SoundEngine {
     this.noiseBurst(0.22, 0.16, 380);
     if (good) { this.tone(587.33, 0.3, 'triangle', 0.1, 0.05); this.tone(880, 0.42, 'triangle', 0.1, 0.16); }
   }
-  // Tower radio: a squelch blip either side of the message.
-  radio() { this.tone(1240, 0.05, 'square', 0.035); this.tone(1240, 0.05, 'square', 0.035, 0.11); }
+  // Tower radio: a squelch blip either side of the message, with a
+  // breath of static under it like a real VHF set on a wet day.
+  radio() {
+    this.tone(1240, 0.05, 'square', 0.035);
+    this.tone(1240, 0.05, 'square', 0.035, 0.11);
+    this.noiseBurst(0.16, 0.018, 3200);
+  }
+  // Distant thunder: a long low rumble that arrives after the flash,
+  // built from filtered noise with a slow swell and a longer tail.
+  thunder() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 0.32;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(220, t);
+    filter.frequency.exponentialRampToValueAtTime(64, t + 2.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.34, t + 0.35);
+    g.gain.linearRampToValueAtTime(0.16, t + 1.3);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + 3.4);
+    src.connect(filter).connect(g).connect(this.master);
+    src.start(t); src.stop(t + 3.6);
+    this.tone(48, 2.2, 'sine', 0.10, 0.1, 34);
+  }
+  // Rain on the canopy: soft broadband patter whose level follows
+  // the shower intensity. Started lazily, then just gain-ridden.
+  setRain(intensity) {
+    if (!this.ctx) return;
+    if (!this.rainGain) {
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      src.loop = true;
+      src.playbackRate.value = 1.7;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass'; filter.frequency.value = 1400;
+      this.rainGain = ctx.createGain();
+      this.rainGain.gain.value = 0;
+      src.connect(filter).connect(this.rainGain).connect(this.master);
+      src.start();
+    }
+    this.rainGain.gain.setTargetAtTime(
+      Math.min(0.09, intensity * 0.09), this.ctx.currentTime, 0.4);
+  }
+  // The rescue beacon, heard through the tower relay: a soft double
+  // pip whose rate quickens as the signal strengthens.
+  beaconPip(signal) {
+    const base = 740 + signal * 420;
+    this.tone(base, 0.09, 'sine', 0.028 + signal * 0.03);
+    this.tone(base, 0.09, 'sine', 0.02 + signal * 0.02, 0.16);
+  }
+  landmark() {
+    this.tone(659.25, 0.4, 'triangle', 0.10);
+    this.tone(987.77, 0.55, 'triangle', 0.10, 0.12);
+  }
   thermal() { this.tone(523.25, 0.7, 'sine', 0.045, 0, 659.25); }
   warningBeep() { this.tone(880, 0.13, 'square', 0.055); }
   click() { this.tone(660, 0.07, 'triangle', 0.08); }
