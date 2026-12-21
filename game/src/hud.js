@@ -256,7 +256,9 @@ export class Hud {
       }
     } else if (flight.onGround && !flight.airborneOnce) {
       objective = 'Full throttle, then pull back at 55 knots';
-      sub = `${mission.route} · W/S throttle · ↑ rotate`;
+      sub = document.body.classList.contains('touch')
+        ? `${mission.route} · slide THR up · pull stick to rotate`
+        : `${mission.route} · W/S throttle · ↑ rotate`;
     } else if (mission.rescue && run.ringsDone && !run.drop) {
       objective = 'Drop the medical bag by the Maren';
       sub = extras.rescue

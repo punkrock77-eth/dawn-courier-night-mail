@@ -55,6 +55,13 @@ export class FlightModel {
 
     // Throttle spools like a real engine, and dies with the tanks dry.
     this.throttle = clamp(this.throttle + (input.throttleDelta || 0) * dt, 0, 1);
+    if (input.throttleTarget != null) {
+      // Touch slider: the lever goes where the thumb put it, fast
+      // enough to feel direct, slow enough to stay smooth.
+      const diff = clamp(input.throttleTarget, 0, 1) - this.throttle;
+      const step = clamp(diff, -1.6 * dt, 1.6 * dt);
+      this.throttle = clamp(this.throttle + step, 0, 1);
+    }
     if (this.fuel > 0) {
       this.fuel = Math.max(0, this.fuel - (0.35 + 1.15 * Math.pow(this.throttle, 1.3)) * 0.16 * dt);
       if (this.fuel === 0) { this.engineOn = false; events.push('fuel-empty'); }

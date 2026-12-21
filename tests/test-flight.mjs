@@ -18,6 +18,10 @@ import {
   shakeAmplitude, touchdownImpulse, vignetteOpacity, fovKick,
   AccelerationTracker, engineLoad, windLevel,
 } from '../game/src/feel.js';
+import {
+  stickVector, throttleFromSlider, sliderYForThrottle,
+  mergeTouchInput, coachForTouch,
+} from '../game/src/touch.js';
 
 const idle = { pitch: 0, roll: 0, rudder: 0, throttleDelta: 0, brake: false };
 let passed = 0;
@@ -346,6 +350,42 @@ check('feel curves shake, thump, vignette and kick sanely', () => {
   assert(engineLoad(0.8, 2.2, 9) > engineLoad(0.8, 1, 0));
   assert(windLevel(90, false) > windLevel(30, false) * 3);
   assert(windLevel(40, true) > windLevel(40, false));
+});
+
+check('touch stick, slider and merge fly the plane', () => {
+  assert(stickVector(2, 2, 66).pitch === 0); // dead zone
+  const pull = stickVector(0, 66, 66);
+  assert(pull.pitch > 0.95 && Math.abs(pull.roll) < 0.01);
+  const bank = stickVector(66, 0, 66);
+  assert(bank.roll > 0.95 && Math.abs(bank.pitch) < 0.01);
+  assert(throttleFromSlider(100, 100, 200) === 1);
+  assert(throttleFromSlider(300, 100, 200) === 0);
+  assert(Math.abs(throttleFromSlider(
+    sliderYForThrottle(0.7, 100, 200), 100, 200) - 0.7) < 1e-9);
+  const base = {
+    pitch: 0, roll: 0, rudder: 0, throttleDelta: 0.5, brake: false,
+  };
+  const merged = mergeTouchInput(base, {
+    active: true, stickHeld: true, pitch: 0.6, roll: -0.4,
+    throttleTarget: 0.85, brakeHeld: true,
+  });
+  assert(merged.pitch === 0.6 && merged.roll === -0.4);
+  assert(merged.throttleTarget === 0.85 && merged.throttleDelta === 0);
+  assert(merged.brake === true);
+  assert(mergeTouchInput(base, { active: false }) === base);
+  const coach = coachForTouch({ id: 'throttle', key: 'W', text: 'x' });
+  assert(coach.key === 'THR' && !coach.text.includes('Hold W'));
+  // The slider actually moves the throttle in the flight model.
+  const f = new FlightModel();
+  f.reset(AIRFIELDS.ember);
+  for (let i = 0; i < 90; i++) {
+    f.step(1 / 60, {
+      pitch: 0, roll: 0, rudder: 0, throttleDelta: 0,
+      throttleTarget: 1, brake: false,
+    }, { wind: { x: 0, z: 0 }, lift: 0 });
+  }
+  assert(f.throttle > 0.95 && f.speed > 8,
+    `throttle ${f.throttle} speed ${f.speed}`);
 });
 
 console.log(`\n${passed} checks passed`);

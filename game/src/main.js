@@ -25,6 +25,9 @@ import { allTraffic, nearestTraffic } from './traffic.js';
 import { PhotoCamera } from './photomode.js';
 import { Coach } from './coach.js';
 import {
+  stickVector, throttleFromSlider, mergeTouchInput, coachForTouch,
+} from './touch.js';
+import {
   shakeAmplitude, touchdownImpulse, vignetteOpacity, fovKick,
   AccelerationTracker, engineLoad, windLevel,
 } from './feel.js';
@@ -311,6 +314,14 @@ function setupFreeFlight() {
 
 function resetFeel() {
   coach.reset();
+  touchState.throttleTarget = null;
+  touchState.stickHeld = false;
+  touchState.brakeHeld = false;
+  if (isTouchDevice) {
+    $('touch-throttle-fill').style.height = '0%';
+    $('touch-throttle-knob').style.bottom = '0';
+    $('touch-stick-knob').style.transform = '';
+  }
   accelTracker = new AccelerationTracker();
   surfaceDeflection = { pitch: 0, roll: 0, rudder: 0 };
   touchdownAt = -99;
@@ -562,6 +573,97 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
+
+// ---- touch controls: thumbs fly the whole aeroplane ----
+const isTouchDevice = matchMedia('(pointer: coarse)').matches
+  || 'ontouchstart' in window;
+const touchState = {
+  active: isTouchDevice, stickHeld: false, pitch: 0, roll: 0,
+  throttleTarget: null, brakeHeld: false,
+};
+if (isTouchDevice) {
+  document.body.classList.add('touch');
+  $('touch-hint').classList.remove('hidden');
+  const stickEl = $('touch-stick');
+  const knobEl = $('touch-stick-knob');
+  const thrEl = $('touch-throttle');
+  let stickPointer = null;
+  let throttlePointer = null;
+  const moveStick = (e) => {
+    const rect = stickEl.getBoundingClientRect();
+    const dx = e.clientX - (rect.left + rect.width / 2);
+    const dy = e.clientY - (rect.top + rect.height / 2);
+    const v = stickVector(dx, dy, rect.width / 2);
+    touchState.pitch = v.pitch;
+    touchState.roll = v.roll;
+    const clampPx = rect.width / 2 - 30;
+    knobEl.style.transform = `translate(${
+      clamp(dx, -clampPx, clampPx)}px, ${clamp(dy, -clampPx, clampPx)}px)`;
+  };
+  const endStick = () => {
+    stickPointer = null;
+    touchState.stickHeld = false;
+    touchState.pitch = 0;
+    touchState.roll = 0;
+    knobEl.style.transform = '';
+  };
+  stickEl.addEventListener('pointerdown', (e) => {
+    stickPointer = e.pointerId;
+    touchState.stickHeld = true;
+    stickEl.setPointerCapture(e.pointerId);
+    moveStick(e);
+    e.preventDefault();
+  });
+  stickEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId === stickPointer) moveStick(e);
+  });
+  stickEl.addEventListener('pointerup', endStick);
+  stickEl.addEventListener('pointercancel', endStick);
+  const moveThrottle = (e) => {
+    const rect = thrEl.getBoundingClientRect();
+    const value = throttleFromSlider(
+      e.clientY, rect.top + 17, rect.height - 34);
+    touchState.throttleTarget = value;
+    $('touch-throttle-fill').style.height = `${value * 100}%`;
+    $('touch-throttle-knob').style.bottom =
+      `calc(${value * 100}% - ${value * 34}px)`;
+  };
+  thrEl.addEventListener('pointerdown', (e) => {
+    throttlePointer = e.pointerId;
+    thrEl.setPointerCapture(e.pointerId);
+    moveThrottle(e);
+    e.preventDefault();
+  });
+  thrEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId === throttlePointer) moveThrottle(e);
+  });
+  const endThrottle = () => { throttlePointer = null; };
+  thrEl.addEventListener('pointerup', endThrottle);
+  thrEl.addEventListener('pointercancel', endThrottle);
+  const tapKey = (id, code) => {
+    $(id).addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dispatchEvent(new KeyboardEvent('keydown', { code }));
+    });
+  };
+  tapKey('touch-flaps', 'KeyF');
+  tapKey('touch-drop', 'KeyX');
+  tapKey('touch-camera', 'KeyC');
+  tapKey('touch-pause', 'KeyP');
+  const brakeEl = $('touch-brake');
+  brakeEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    touchState.brakeHeld = true;
+    brakeEl.classList.add('on');
+  });
+  const endBrake = () => {
+    touchState.brakeHeld = false;
+    brakeEl.classList.remove('on');
+  };
+  brakeEl.addEventListener('pointerup', endBrake);
+  brakeEl.addEventListener('pointercancel', endBrake);
+  brakeEl.addEventListener('pointerleave', endBrake);
+}
 addEventListener('mousemove', (e) => {
   mouseSteer.x = clamp((e.clientX / innerWidth - 0.5) * 2.4, -1, 1);
   mouseSteer.y = clamp((0.5 - e.clientY / innerHeight) * 2.4, -1, 1);
@@ -627,14 +729,14 @@ document.addEventListener('visibilitychange', () => {
 function readInput() {
   const pitchKeys = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0);
   const rollKeys = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-  return {
+  return mergeTouchInput({
     pitch: clamp(pitchKeys + (mouseSteer.active ? mouseSteer.y : 0), -1, 1),
     roll: clamp(rollKeys + (mouseSteer.active ? mouseSteer.x : 0), -1, 1),
     rudder: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0),
     throttleDelta: ((keys.has('KeyW') || keys.has('ShiftLeft') ? 1 : 0)
       - (keys.has('KeyS') || keys.has('ControlLeft') ? 1 : 0)) * 0.62,
     brake: keys.has('KeyB') || keys.has('Space'),
-  };
+  }, touchState);
 }
 
 // Throw the mailbag out: it keeps the plane's velocity, then gravity and
@@ -949,7 +1051,7 @@ function stepFlight(dt) {
   // The coach: next one thing, exactly when it matters.
   const dropTarget = mission.rescue && rescueBoat
     ? rescueBoat.posAt(run.time) : mission.dropZone;
-  hud.showCoach(coach.update({
+  const coachStep = coach.update({
     onGround: flight.onGround,
     airborneOnce: flight.airborneOnce,
     throttle: flight.throttle,
@@ -969,7 +1071,8 @@ function stepFlight(dt) {
       - Math.max(terrainHeight(flight.pos.x, flight.pos.z), 0),
     freeFlight: !!mission.freeFlight,
     time: elapsed,
-  }));
+  });
+  hud.showCoach(isTouchDevice ? coachForTouch(coachStep) : coachStep);
 
   // Contract completion / stranded checks. Free flight never ends
   // on a landing: a full stop on a strip is a fuel and repair stop.
@@ -1456,6 +1559,12 @@ function frame(stamp) {
   const dt = clamp((stamp - lastStamp) / 1000, 0, 0.05);
   lastStamp = stamp;
   if (state !== 'paused' && !SHOT && !photo.active) elapsed += dt;
+  if (isTouchDevice) {
+    $('touch-ui').classList.toggle('hidden',
+      state !== 'flying' || photo.active);
+    $('touch-hint').classList.toggle('hidden', state !== 'flying');
+    $('touch-flaps').classList.toggle('on', !!flight.flaps);
+  }
   if (state === 'flying' && !photo.active) {
     stepFlight(dt);
     const mission = currentMission();

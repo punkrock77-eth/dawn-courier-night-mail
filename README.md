@@ -6,7 +6,8 @@ drop the mailbag on the village circle, and grease the landing home.
 
 ### ▶ [Play now in your browser](https://punkrock77-eth.github.io/dawn-courier-night-mail/)
 
-Free, no install, no account. Best with keyboard + mouse, sound on.
+Free, no install, no account. Keyboard + mouse on desktop, full touch
+controls on phones (thumb stick, throttle slider, big buttons), sound on.
 
 ![Dawn Courier cover](screenshots/1-cover.jpg)
 
